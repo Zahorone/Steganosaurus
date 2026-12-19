@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steganosaurus – meranie Argon2id na mobile</title>
+<style>
+  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #c62828; --warn: #9a6700; --line: #8884; --bg: #fff; --fg: #1b1b1b; }
+  @media (prefers-color-scheme: dark) { :root { --ok: #4ac26b; --bad: #ff6b6b; --warn: #d4a72c; --bg: #161616; --fg: #e8e8e8; } }
+  body { font: 15px/1.5 -apple-system, system-ui, sans-serif; max-width: 920px; margin: 1rem auto; padding: 0 12px; background: var(--bg); color: var(--fg); }
+  h1 { font-size: 1.3rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.1rem; margin: 1.4rem 0 .3rem; }
+  button { font: inherit; min-height: 44px; padding: .4rem .7rem; margin: 0 .3rem .4rem 0; border-radius: 6px; }
+  button:disabled { opacity: .5; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3rem; }
+  .grid button { margin: 0; padding: .3rem .2rem; font-size: .9em; }
+  .tw { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .4rem 0 1rem; font-size: .9em; }
+  th, td { text-align: left; padding: .3rem .35rem; border-bottom: 1px solid var(--line); }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .err { border: 2px solid var(--bad); border-radius: 8px; padding: .5rem .8rem; background: #c628281a; font-weight: 700; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .1rem .8rem; font-size: .9em; }
+  dt { opacity: .75; }
+  dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+  textarea { width: 100%; box-sizing: border-box; height: 14rem; font-family: ui-monospace, Menlo, monospace; font-size: .75em; }
+</style>
+</head>
+<body>
+<h1>Meranie Argon2id na mobile</h1>
+<div id="crash" class="err" hidden></div>
+<p>Testovacia stránka (krok M0). Nič neodosiela ani neukladá; heslo a soľ sú pri každom behu náhodné.</p>
+
+<h2>Zariadenie</h2>
+<dl>
+  <dt>Detekcia aplikácie</dt><dd id="d-warn"></dd>
+  <dt>userAgentData.mobile</dt><dd id="d-mobile"></dd>
+  <dt>(pointer: coarse)</dt><dd id="d-coarse"></dd>
+  <dt>Kratšia strana</dt><dd id="d-screen"></dd>
+  <dt>deviceMemory</dt><dd id="d-memory"></dd>
+  <dt>hardwareConcurrency</dt><dd id="d-cores"></dd>
+  <dt>User-Agent</dt><dd id="d-ua"></dd>
+</dl>
+
+<p id="check">Kontrola správnosti WASM…</p>
+
+<h2>Meranie (p = 4)</h2>
+<p><button id="btn-set" disabled>Odporúčaná sada</button><button id="btn-full" hidden disabled>Plný režim (2 GiB, t=1)</button></p>
+<p>Jednotlivo (pamäť MiB / priechody t):</p>
+<div id="grid" class="grid"></div>
+<p id="status" aria-live="polite"></p>
+
+<h2>Výsledky</h2>
+<div class="tw"><table>
+  <thead><tr><th>MiB</th><th>t</th><th>čas 1</th><th>čas 2</th><th>ďalšie</th><th>priemer</th><th>stav</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table></div>
+
+<h2>Na skopírovanie</h2>
+<p><button id="btn-copy">Kopírovať</button> <span id="copy-res"></span></p>
+<textarea id="out" readonly spellcheck="false"></textarea>
+
+<!-- Rozhranie KDF (src/kdf.js), text bez zmeny; používa sa aj ako zdroj Web Workera. -->
+<script id="kdf-src">
+//@@KDF_JS@@
+</script>
+
+<!-- src/app-util.js bez zmeny: deviceWarning je tá istá logika ako v aplikácii. -->
+<script id="app-util">
+//@@APP_UTIL_JS@@
+</script>
+
+<!-- Dáta stránky: WASM (base64) a jeden netajný testovací vektor b_sg1_vector_1. -->
+<script id="page-data">
+//@@PAGE_DATA@@
+</script>
+
+<!-- Logika bez DOM (aj pre Node test). -->
+<script id="logic-src">
+(function (global) {
+  'use strict';
+  const P = 4;
+  const MEMORY = Object.freeze([64, 128, 256, 384, 512]);   // MiB
+  const PASSES = Object.freeze([1, 2, 3, 4]);
+  const SET = Object.freeze([[64, 3], [128, 3], [256, 2], [256, 3], [384, 2], [512, 1], [512, 2]].map(Object.freeze));
+  const SET_REPEAT = 2;
+  const FULL = Object.freeze([2048, 1]);
+  /* Beh = čas v ms (celé číslo) alebo kód zlyhania. */
+  const FAIL = Object.freeze({ P: 'PÁD', M: 'málo pamäte', E: 'chyba' });
+
+  const known = (m, t) => (MEMORY.includes(m) && PASSES.includes(t)) || (m === FULL[0] && t === FULL[1]);
+
+  function addRun(results, m, t, run) {
+    let r = results.find((x) => x.m === m && x.t === t);
+    if (!r) results.push(r = { m, t, runs: [] });
+    r.runs.push(run);
+    return results;
+  }
+
+  /* #bezi=<m>-<t>[&predtym=<m>-<t>:<beh>,<beh>;…] – predtym nesie doterajšie výsledky cez pád karty. */
+  function formatHash(m, t, results) {
+    const prev = results.map((r) => r.m + '-' + r.t + ':' + r.runs.join(',')).join(';');
+    return '#bezi=' + m + '-' + t + (prev ? '&predtym=' + prev : '');
+  }
+
+  /** null, ak hash nie je náš; neplatné položky predtym sa vynechajú. */
+  function parseHash(hash) {
+    const h = /^#bezi=(\d{1,4})-(\d)(?:&predtym=(.*))?$/.exec(String(hash || ''));
+    if (!h) return null;
+    const m = Number(h[1]), t = Number(h[2]);
+    if (!known(m, t)) return null;
+    const results = [];
+    for (const item of (h[3] || '').split(';')) {
+      const i = /^(\d{1,4})-(\d):((?:\d{1,7}|[PME])(?:,(?:\d{1,7}|[PME]))*)$/.exec(item);
+      if (!i || !known(Number(i[1]), Number(i[2]))) continue;
+      for (const v of i[3].split(',')) addRun(results, Number(i[1]), Number(i[2]), Object.hasOwn(FAIL, v) ? v : Number(v));
+    }
+    return { m, t, results };
+  }
+
+  const seconds = (ms) => (ms / 1000).toFixed(1);
+  const cell = (run) => (run === undefined ? '' : typeof run === 'number' ? seconds(run) : FAIL[run]);
+
+  /** Riadok tabuľky: [m, t, čas1, čas2, ďalšie, priemer, stav] ako texty; ok = bez zlyhania. */
+  function rowOf(r) {
+    const times = r.runs.filter((x) => typeof x === 'number');
+    const bad = r.runs.filter((x) => typeof x !== 'number');
+    const ok = bad.length === 0;
+    const avg = times.length > 1 ? seconds(times.reduce((a, b) => a + b, 0) / times.length) : '';
+    const state = ok ? 'OK (' + times.length + '×)'
+      : FAIL[bad[bad.length - 1]] + ' (' + bad.length + '×, OK ' + times.length + '×)';
+    return { ok, cells: [String(r.m), String(r.t), cell(r.runs[0]), cell(r.runs[1]), r.runs.slice(2).map(cell).join(' '), avg, state] };
+  }
+
+  function summary(device, results) {
+    return ['Steganosaurus M0 – meranie Argon2id (p=4)']
+      .concat(device.map(([k, v]) => k + ': ' + v))
+      .concat('', 'm MiB\tt\tčas1 s\tčas2 s\tďalšie s\tpriemer s\tstav')
+      .concat(results.length ? results.map((r) => rowOf(r).cells.join('\t')) : ['(zatiaľ nič)'])
+      .join('\n');
+  }
+
+  global.SGMobil = Object.freeze({ P, MEMORY, PASSES, SET, SET_REPEAT, FULL, FAIL, addRun, formatHash, parseHash, seconds, rowOf, summary });
+})(typeof globalThis !== 'undefined' ? globalThis : self);
+</script>
+
+<!-- Obsluha správ vo Workeri (nespúšťa sa na stránke, iba sa vloží do Blobu). Jeden Worker = jedna úloha. -->
+<script id="worker-src" type="text/plain">
+self.onmessage = async function (ev) {
+  const msg = ev.data, KDF = self.SteganosaurusKDF, DATA = self.SG_MOBIL;
+  const bytes = (s) => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+  try {
+    await KDF.init(bytes(DATA.wasmBase64));
+    if (msg.cmd === 'check') {
+      const v = DATA.vector;
+      const salt = new Uint8Array(v.salt_hex.match(/../g).map((x) => parseInt(x, 16)));
+      const out = await KDF.argon2id(v.password, salt, { m: v.m, t: v.t, p: v.p }, v.out_len);
+      const hex = Array.from(out, (b) => b.toString(16).padStart(2, '0')).join('');
+      self.postMessage({ ok: hex === v.expected, message: hex === v.expected ? '' : 'WASM počíta zle' });
+    } else if (msg.cmd === 'run') {
+      const t0 = performance.now();
+      const out = await KDF.argon2id(msg.password, msg.salt, { m: msg.m, t: msg.t, p: msg.p }, 32);
+      const ms = performance.now() - t0;
+      out.fill(0);
+      self.postMessage({ ok: true, ms });
+    }
+  } catch (e) {
+    self.postMessage({ ok: false, oom: !!(e && e.name === 'KdfOutOfMemoryError'), message: (e && e.name) + ': ' + (e && e.message) });
+  }
+};
+</script>
+
+<!-- Stránka (DOM). -->
+<script id="page-src">
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const L = window.SGMobil, A = window.SGApp;
+
+  /* Zhodné s deviceInfo() v src/app.template.html (kontroluje Node test). */
+  function deviceInfo() {
+    const info = { mobile: undefined, coarse: false, screenMin: null, deviceMemory: undefined };
+    try {
+      const nav = window.navigator;
+      if (nav) {
+        const uad = nav.userAgentData;
+        if (uad && typeof uad.mobile === 'boolean') info.mobile = uad.mobile;
+        if (typeof nav.deviceMemory === 'number') info.deviceMemory = nav.deviceMemory;
+      }
+    } catch (_) { /* nič */ }
+    try { info.coarse = !!(typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches); } catch (_) { /* nič */ }
+    try { const sc = window.screen; if (sc) info.screenMin = Math.min(sc.width, sc.height); } catch (_) { /* nič */ }
+    return info;
+  }
+
+  /* Trieda zariadenia (krok Org M6) – text funkcie deviceClass zhodný so src/app-util.js (kontroluje Node test).
+     Vložený app-util.js je zmrazený (artifact/src/) a deviceClass nemá; mobil = isMobileDevice aplikácie = deviceWarning. */
+  const isMobileDevice = (i) => A.deviceWarning(i) === 'msg.deviceMobile';
+  function deviceClass(info) {
+    const i = info && typeof info === 'object' ? info : {};
+    if (isMobileDevice(i)) return 'mobile';
+    return i.coarse === true ? 'tablet' : 'desktop';
+  }
+
+  const info = deviceInfo();
+  const warn = A.deviceWarning(info);
+  const kind = deviceClass(info);
+  const isMobile = kind === 'mobile';
+  const lowMemory = warn === 'msg.deviceLowMemory';
+  const show = (v) => (v === undefined || v === null ? 'neuvedené' : String(v));
+  const device = [
+    ['d-warn', 'Detekcia aplikácie', isMobile ? 'MOBIL' : kind === 'tablet' ? (lowMemory ? 'TABLET, málo pamäte' : 'TABLET')
+      : lowMemory ? 'málo pamäte' : 'počítač (bez upozornenia)'],
+    ['d-mobile', 'userAgentData.mobile', show(info.mobile)],
+    ['d-coarse', '(pointer: coarse)', show(info.coarse)],
+    ['d-screen', 'Kratšia strana', show(info.screenMin)],
+    ['d-memory', 'deviceMemory', show(info.deviceMemory)],
+    ['d-cores', 'hardwareConcurrency', show(navigator.hardwareConcurrency)],
+    ['d-ua', 'User-Agent', show(navigator.userAgent)],
+  ];
+  for (const [id, , value] of device) $(id).textContent = value;
+
+  let results = [];
+  const buttons = [$('btn-set'), $('btn-full')];
+
+  function render() {
+    const body = $('rows');
+    body.textContent = '';
+    for (const r of results) {
+      const row = L.rowOf(r), tr = document.createElement('tr');
+      tr.className = row.ok ? 'ok' : 'bad';
+      for (const text of row.cells) {
+        const td = document.createElement('td');
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    }
+    $('out').value = L.summary(device.map(([, k, v]) => [k, v]), results);
+  }
+
+  function setHash(hash) {
+    try { history.replaceState(null, '', location.pathname + location.search + hash); } catch (_) { /* zistenie pádu nebude fungovať */ }
+  }
+
+  /* Nový Worker na každú úlohu (čistá pamäť); po úlohe sa ukončí. */
+  function inWorker(msg) {
+    return new Promise((resolve) => {
+      let worker = null, url = null;
+      const done = (res) => {
+        if (worker) worker.terminate();
+        if (url) URL.revokeObjectURL(url);
+        resolve(res);
+      };
+      try {
+        const src = [$('kdf-src').textContent, $('page-data').textContent, $('worker-src').textContent].join('\n');
+        url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        worker = new Worker(url);
+        worker.onmessage = (ev) => done(ev.data);
+        worker.onerror = (ev) => { ev.preventDefault(); done({ ok: false, crashed: true, message: 'Worker spadol: ' + (ev.message || 'bez popisu') }); };
+        worker.postMessage(msg);
+      } catch (e) {
+        done({ ok: false, message: 'Worker sa nedal spustiť: ' + ((e && e.message) || e) });
+      }
+    });
+  }
+
+  /** Jeden beh; vráti true, ak prešiel. */
+  async function measure(m, t, label) {
+    setHash(L.formatHash(m, t, results));
+    $('status').textContent = 'Beží ' + m + ' MiB, t=' + t + label + '…';
+    await new Promise((res) => setTimeout(res, 150));   // nech sa stav vykreslí pred výpočtom
+    const password = crypto.getRandomValues(new Uint8Array(16)), salt = crypto.getRandomValues(new Uint8Array(16));
+    const res = await inWorker({ cmd: 'run', password, salt, m: m * 1024, t, p: L.P });
+    const run = res.ok ? Math.round(res.ms) : res.crashed ? 'P' : res.oom ? 'M' : 'E';
+    L.addRun(results, m, t, run);
+    setHash('');
+    $('status').textContent = m + ' MiB, t=' + t + ': ' + (res.ok ? L.seconds(res.ms) + ' s' : L.FAIL[run] + ' – ' + res.message);
+    render();
+    return !!res.ok;
+  }
+
+  let busy = false;
+  async function exclusive(job) {
+    if (busy) return;
+    busy = true;
+    buttons.forEach((b) => (b.disabled = true));
+    try { await job(); } finally {
+      busy = false;
+      buttons.forEach((b) => (b.disabled = false));
+    }
+  }
+
+  for (const m of L.MEMORY) {
+    for (const t of L.PASSES) {
+      const b = document.createElement('button');
+      b.id = 'btn-' + m + '-' + t;
+      b.disabled = true;
+      b.textContent = m + ' / ' + t;
+      b.onclick = () => exclusive(() => measure(m, t, ''));
+      $('grid').appendChild(b);
+      buttons.push(b);
+    }
+  }
+
+  $('btn-set').onclick = () => exclusive(async () => {
+    for (const [m, t] of L.SET) {
+      for (let i = 1; i <= L.SET_REPEAT; i++) {
+        if (!(await measure(m, t, ' (' + i + '/' + L.SET_REPEAT + ')'))) {
+          $('status').textContent = 'Sada zastavená po zlyhaní. ' + $('status').textContent;
+          return;
+        }
+      }
+    }
+    $('status').textContent = 'Sada dokončená.';
+  });
+
+  $('btn-full').hidden = isMobile;
+  $('btn-full').onclick = () => {
+    if (isMobile || !confirm('Plný režim potrebuje 2 GiB voľnej pamäte. Iba na počítači – na telefóne ani tablete nespúšťať. Spustiť?')) return;
+    exclusive(() => measure(L.FULL[0], L.FULL[1], ''));
+  };
+
+  $('btn-copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText($('out').value);
+      $('copy-res').textContent = 'skopírované';
+    } catch (_) {   // cez obyčajné HTTP schránka nie je
+      $('out').focus();
+      $('out').select();
+      $('out').setSelectionRange(0, $('out').value.length);
+      $('copy-res').textContent = 'text je označený – skopíruj ho ručne';
+    }
+  };
+
+  const crashed = L.parseHash(location.hash);
+  if (crashed) {
+    results = L.addRun(crashed.results, crashed.m, crashed.t, 'P');
+    $('crash').textContent = 'Predchádzajúci beh ' + crashed.m + ' MiB, t=' + crashed.t + ' zlyhal (karta spadla)';
+    $('crash').hidden = false;
+  }
+  render();
+
+  inWorker({ cmd: 'check' }).then((res) => {
+    const el = $('check');
+    el.className = res.ok ? 'ok' : 'err';
+    el.textContent = res.ok ? 'Kontrola správnosti WASM (b_sg1_vector_1): OK'
+      : 'STOP: ' + (res.message || 'WASM počíta zle') + ' – nemerať.';
+    if (res.ok) buttons.forEach((b) => (b.disabled = false));
+  });
+})();
+</script>
+</body>
+</html>

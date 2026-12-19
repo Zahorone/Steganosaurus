@@ -1,0 +1,131 @@
+# Steganosaurus
+
+Steganosaurus encrypts a file with a password and hides it in a PNG or BMP image. The result is an ordinary-looking PNG;
+with the same password the file can be extracted again. Everything runs in your browser – your password, files and
+images are never sent anywhere.
+
+- Web: https://steganosaurus.org
+- Tor: http://2pucybrxk7sd6jtdbfuurcpys45x7ipxg3yoh375fkjuj6755i3rirqd.onion/
+
+Slovensky: [README.sk.md](README.sk.md)
+
+## The SG1 format in brief
+
+The key is derived from the password with **Argon2id**. There are two modes:
+
+- **Computer** – the strongest protection, the default on computers.
+- **iPhone / iPad** – a lighter calculation that also works on phones, but makes guessing passwords cheaper for an attacker.
+
+The encrypted file (AES-256-GCM) is spread over the least significant bits of the image's pixels in a password-dependent
+order. A lost password cannot be recovered. Images created in Computer mode are byte-for-byte compatible with the
+Steganosaurus apps for Mac and iPhone; the iPhone / iPad mode is web-only for now.
+
+Technical details:
+
+| | Computer | iPhone / iPad |
+|---|---|---|
+| Argon2id (version 0x13, 32-byte output) | m = 2 097 152 KiB (2 GiB), t = 1, p = 4 | m = 262 144 KiB (256 MiB), t = 1, p = 4 |
+
+Everything else is the same for both modes: 16-byte random salt; the Argon2id output is expanded with HKDF-SHA256 into
+separate keys for encryption, slot permutation and length; AES-256-GCM with the image dimensions as associated data;
+LSB embedding. The mode is not stored in the image (without the key nothing but the salt is visible), so on computers
+and tablets (iPad) extraction tries both modes, the iPhone / iPad mode first; on phones only the iPhone / iPad mode is
+tried. Argon2id runs as WebAssembly (`app/build/argon2.wasm`, built from `third_party/argon2`), everything else uses
+the browser's Web Crypto API.
+
+## Verify that the website runs this source
+
+The app page at https://steganosaurus.org/app/ is a single self-contained HTML file (all scripts, texts and the
+WebAssembly module are inlined). Its SHA-256 must match the reproducible build from this repository:
+
+```
+curl -s https://steganosaurus.org/app/ | shasum -a 256      # Linux: sha256sum
+```
+
+Expected for release `20261219-090742`: `be3c681d38125653d281175ba280b021439abac97e256d3893ef081806c3332b` (see `SHA256SUMS.txt`).
+
+Rebuild it yourself from a clean clone:
+
+```
+bash build.sh app                  # → app/dist/steganosaurus-web.html and its SHA-256
+shasum -a 256 -c SHA256SUMS.txt    # app page and argon2.wasm
+```
+
+`build.sh app` needs only `bash`, `node` and the standard macOS tools (`shasum`, `base64`, `awk`, `stat`). The build
+scripts use BSD/macOS options (`stat -f`); building on Linux is not tested.
+
+Optionally rebuild the WebAssembly module from `third_party/argon2` (needs clang with the `wasm32-wasip1` target,
+`wasm-ld` and wasi-libc):
+
+```
+bash build.sh wasm                 # rewrites app/build/argon2.wasm
+git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
+```
+
+Tested on 2026-12-19 with: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0 (clang-2100.5.3.3), Homebrew LLD 23.1.7,
+Homebrew wasi-libc 34, Node.js v26.15.0. Both the app page and `argon2.wasm` were byte-identical to the published ones.
+
+## Build and tests
+
+```
+bash build.sh app     # app page (app/dist/)
+bash build.sh site    # the website around the app (site/: home, privacy, contact, 404 in all languages)
+bash build.sh test    # node --test in app/ and in the repository root
+```
+
+Only Node.js is needed – no packages, no `npm install`. The repository contains the tests that run without the private
+parts of the project. Not included: tests of an unpublished variant of the app, tests that need the test
+vectors and helper programs of the (unpublished) Mac/iPhone core, and tests of the server and Docker deployment.
+Two included tests are skipped because they need a private deployment target.
+
+## Repository layout
+
+```
+app/              the app (one HTML page): src/ JavaScript modules and page template, i18n/ texts,
+                  wasm/ Argon2 glue for WebAssembly, build/argon2.wasm, scripts/ build, tests/
+web/              the website around the app: templates, texts per language, icons, robots.txt, security.txt
+scripts/          build of site/ (build_site.sh, build_site.mjs)
+counter/          the counter service (Node.js, no packages)
+deploy/           nginx and Docker Compose configuration, deployment scripts (own server with nginx and
+                  Let's Encrypt; deploy/target.env.example), Tor onion service (deploy/onion/)
+tests/            tests of the website and the counter
+third_party/argon2/  Argon2 reference implementation, unchanged (LICENSE, SHA256SUMS)
+build.sh          build and test commands for this repository
+```
+
+Comments and internal notes in the scripts are in Slovak.
+
+## Deployment
+
+`deploy/` holds the production setup: the `steganosaurus-web` container (nginx with the security headers), the counter
+container and the entry nginx `steganosaurus-edge` with Let's Encrypt (`compose.edge.yaml`, `edge/`). The target is
+set in `deploy/target.env` (copy `deploy/target.env.example`); `deploy.sh` uploads a new release, `rollback.sh` switches
+back, `check_live.sh` and `server_check.sh` only check. The one-time server preparation and the server runbook are not
+part of this repository.
+
+The Tor onion service is tor running on the host, not in Docker (`deploy/onion/steganosaurus.torrc`). Its
+`HiddenServicePort` points to a separate nginx server block on `127.0.0.1:8082` that ignores `X-Real-IP`, so all onion
+visitors share one rate limit. The service key is backed up off the server.
+
+## Privacy
+
+The app sends no password, file or image. The site uses no cookies, stores nothing in the browser and loads nothing
+from other servers. Only two totals are counted, both public on the home page:
+
+- **A – visits:** counted from the web server's access log, which contains no IP address, no User-Agent and no exact time.
+- **B – downloaded files:** after *Download file* in *Verify and extract*, the app sends an empty request carrying the
+  single value `op=extract` (`POST /api/count`). Nothing else is sent or stored.
+
+The entry server (reverse proxy) logs only failed and blocked requests, with IP address, time and requested address,
+to block attacks automatically and fix malfunctions; these records are deleted after 8 days at the latest, and
+automatic server backups may keep them for up to 10 more days. Details: https://steganosaurus.org/en/privacy/
+
+## Security
+
+Please report security issues privately – see [SECURITY.md](SECURITY.md).
+
+## License
+
+Steganosaurus is licensed under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later), see
+[LICENSE](LICENSE). `third_party/argon2` is the Argon2 reference implementation, under CC0 1.0 or Apache License 2.0
+at your option, see [third_party/argon2/LICENSE](third_party/argon2/LICENSE).

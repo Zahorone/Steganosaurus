@@ -1,0 +1,4 @@
+Contact: mailto:zahor@tuta.io
+Expires: 2027-12-01T00:00:00Z
+Preferred-Languages: sk, en
+Canonical: https://steganosaurus.org/.well-known/security.txt

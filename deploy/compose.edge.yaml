@@ -1,0 +1,93 @@
+# Režim edge (MODE=edge, vlastný VPS `steganosaurus` bez NPM; krok 06): dopĺňa compose.yaml.
+# docker compose --env-file target.env -f compose.yaml -f compose.edge.yaml up -d --force-recreate
+# Topológia B: verejné 80/443 počúva steganosaurus-edge priamo na hostiteľovi (network_mode host),
+# takže všetka prevádzka v4/v6 ide cez INPUT (ufw a fail2ban bez výnimiek Dockeru) a edge vidí skutočnú IP klienta.
+# Web je publikovaný IBA na 127.0.0.1:8081 (edge) a 127.0.0.1:8082 (onion, krok O1: tor na hostiteľovi, README.md (Deployment)) –
+# žiadny verejný port nepublikuje Docker.
+# Na hostiteľovi (jednorazová príprava, README.md (Deployment)): ${REMOTE_DIR}/secrets (700, htpasswd pre test.), edge-logs (750),
+# letsencrypt (700); webroot ACME je Docker volume steganosaurus_acme-webroot.
+services:
+  steganosaurus-web:
+    ports:
+      - "127.0.0.1:8081:80"
+      # Krok O1: server „onion“ v deploy/nginx.conf (bez TLS, bez edge a fail2ban; X-Real-IP sa ignoruje).
+      - "127.0.0.1:8082:8082"
+    networks:
+      - front
+
+  steganosaurus-edge:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    container_name: steganosaurus-edge
+    # Sieť hostiteľa: 80/443 na IPv4 aj IPv6, skutočná IP klienta v logu, žiadny DNAT/FORWARD Dockeru.
+    network_mode: host
+    # docker-init ako PID 1 (zbiera procesy slučky obnovy); entry.sh vygeneruje servery podľa DOMAINS a certifikátov a spustí nginx.
+    init: true
+    entrypoint: ["/bin/sh", "/etc/nginx/edge/entry.sh", "run"]
+    environment:
+      DOMAINS: ${DOMAINS:?nastav DOMAINS v target.env}
+      # Krok O1: adresa .onion pre hlavičku Onion-Location (prázdna = hlavička sa neposiela; neplatnú entry.sh ohlási a ignoruje).
+      ONION_HOST: ${ONION_HOST:-}
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /run:size=1m,mode=0755
+    # Ako web: NET_BIND_SERVICE (80/443), SETUID/SETGID (workery ako nginx), CHOWN (dočasné adresáre a kópia htpasswd pre skupinu nginx).
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
+    restart: unless-stopped
+    # Docker logy vypnuté (Docker pridáva čas); jediné logy sú súbory v ${REMOTE_DIR}/edge-logs (iba 4xx/5xx, číta fail2ban).
+    logging:
+      driver: none
+    volumes:
+      - ./edge/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./edge:/etc/nginx/edge:ro
+      - ${REMOTE_DIR:?nastav REMOTE_DIR v target.env}/letsencrypt:/etc/letsencrypt:ro
+      - ${REMOTE_DIR:?nastav REMOTE_DIR v target.env}/secrets:/secrets:ro
+      - ${REMOTE_DIR:?nastav REMOTE_DIR v target.env}/edge-logs:/var/log/edge
+      - acme-webroot:/var/www/acme:ro
+
+  # Obnova certifikátov bez cronu na hostiteľovi: 2× denne `certbot renew` (obnoví iba certifikát s < 30 dňami platnosti).
+  # Vydanie certifikátu: deploy/edge/cert.sh (vlastník, sudo). Certbot nevidí IP klientov webu; jeho Docker log (`local`, malý) je prípustný.
+  steganosaurus-certbot:
+    # certbot 5.12.0 (`certbot --version`); digest = multi-arch index (linux/amd64, arm64, arm/v6), stiahnuté 2026-12-15
+    image: certbot/certbot:v5.12.0@sha256:dcbbd3a80e18b7f36b2c901ccacf48902a6403feab191f8cc9807a106bd0b52c
+    container_name: steganosaurus-certbot
+    entrypoint: ["/bin/sh", "-c", "trap exit TERM; while :; do certbot renew --quiet --max-log-backups 10; sleep 12h & wait $${!}; done"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+      - /var/lib/letsencrypt:size=16m
+      - /var/log/letsencrypt:size=16m
+    # Bez oprávnení (06 m-5, krok 06a): root v kontajneri zapisuje iba do ${REMOTE_DIR}/letsencrypt (root 700) a do webrootu,
+    # oboje vlastní root – CHOWN, DAC_OVERRIDE ani FOWNER preto netreba (overuje tests/krok06a.test.mjs zápisom cez knižnicu certbotu).
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 192m
+    pids_limit: 32
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "1m"
+        max-file: "2"
+    volumes:
+      - ${REMOTE_DIR:?nastav REMOTE_DIR v target.env}/letsencrypt:/etc/letsencrypt
+      - acme-webroot:/var/www/acme
+    networks:
+      - certbot
+
+volumes:
+  acme-webroot:
+
+networks:
+  # Sieť webu k publikovanému portu 127.0.0.1:8081 (interná sieť port publikovať nevie). Bez maškarády: web nemá cestu von.
+  front:
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"
+  # Certbot potrebuje cestu von (Let's Encrypt); iný kontajner v tejto sieti nie je.
+  certbot: {}

@@ -1,0 +1,143 @@
+/* Steganosaurus web – operácie stránky (krok 09e). Klasický skript bez DOM: beží vo Web Workeri z blob:,
+ * v hlavnom vlákne (záloha) aj v Node (vm). Používa iba verejné API modulov (globalThis.SGModules z loadera:
+ * steg.inspect / embed / extract / sanitizedFileName, sg1.capacity) a SteganosaurusKDF; nikdy testovacie háčiky.
+ * Rozhranie: globalThis.SGAppOps.handle({cmd, ...}, onProgress?) → {result, transfer} alebo vyhodí {code, capacity?}.
+ *   init {device}                – overí SHA-256 vloženého WASM (fail closed) a inicializuje KDF; device = 'desktop' |
+ *                                  'mobile' (krok Org M2) sa nastaví pri prvom init a ďalej sa nedá zmeniť (iná hodnota
+ *                                  = param). Bez nastaveného zariadenia embed/extract odmietne (param).
+ *   inspect {image}              – {width, height, slotCount, wasReduced} (odmietnutia ako Mac inspect)
+ *   capacity {slotCount, name}   – {capacity, cleanName, nameBytes} (meno ako ho uloží jadro)
+ *   embed {data, name, image, password, profile}  – {png, name, profile} (povinné overenie po vložení v steg.embed)
+ *        profile: desktop 'full' | 'mobile', mobil iba 'mobile' (inak param – na mobile sa 2 GiB nespustí).
+ *   extract {image, password, profiles}  – {name, data, profile}; profiles = poradie pokusov, presne
+ *        desktop ['mobile', 'full'], mobil ['mobile'] (iné = param). nothingFound až po všetkých pokusoch, iná chyba
+ *        (napr. málo pamäte) hneď. onProgress({attempt, total, profile}) pred každým pokusom.
+ * Heslo sa nikam neukladá ani nevypisuje; chyby nesú iba kód (a kapacitu).
+ */
+(function (global) {
+  'use strict';
+
+  const M = () => {
+    if (!global.SGModules) throw { code: 'startFailed' };
+    return global.SGModules;
+  };
+
+  function b64dec(s) {
+    const bin = atob(s), u = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+    return u;
+  }
+  const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
+
+  /* Krok Org M2: profily KDF podľa zariadenia (spec 1a). Vloženie: povolené profily; výber: presné poradie pokusov. */
+  const EMBED_PROFILES = Object.freeze({ desktop: Object.freeze(['full', 'mobile']), mobile: Object.freeze(['mobile']) });
+  const EXTRACT_ORDER = Object.freeze({ desktop: Object.freeze(['mobile', 'full']), mobile: Object.freeze(['mobile']) });
+  let device = null;
+
+  /** Zariadenie sa nastaví raz (prvý init s device); zmena za behu = param (stránka nemôže prepnúť mobil na 2 GiB). */
+  function setDevice(d) {
+    if (d !== 'desktop' && d !== 'mobile') throw { code: 'param' };
+    if (device !== null && device !== d) throw { code: 'param' };
+    device = d;
+  }
+  function needDevice() {
+    if (device !== 'desktop' && device !== 'mobile') throw { code: 'param' };
+    return device;
+  }
+  function embedProfile(p) {
+    const allowed = EMBED_PROFILES[needDevice()];
+    if (typeof p !== 'string' || !allowed.includes(p)) throw { code: 'param' };
+    return p;
+  }
+  function extractProfiles(list) {
+    const order = EXTRACT_ORDER[needDevice()];
+    if (!Array.isArray(list) || list.length !== order.length || list.some((p, i) => p !== order[i])) throw { code: 'param' };
+    return order;
+  }
+
+  let initDone = null;
+  function init() {
+    if (!initDone) {
+      initDone = (async () => {
+        const P = global.SG_PAGE, KDF = global.SteganosaurusKDF;
+        if (!P || !KDF) throw { code: 'startFailed' };
+        const wasm = b64dec(P.wasmBase64);
+        const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', wasm)));
+        if (sha !== P.wasmSha256) throw { code: 'startFailed', detail: 'wasmSha256' };
+        await KDF.init(wasm);
+      })();
+      initDone.catch(() => { initDone = null; });
+    }
+    return initDone;
+  }
+
+  /** Chyba → prenosný objekt {code, capacity?}. RangeError mimo Argon2id = nedostatok pamäte (09b m1, 09c m2). */
+  function errorInfo(e) {
+    if (e instanceof RangeError) return { code: 'outOfMemory' };
+    const KDF = global.SteganosaurusKDF;
+    if (KDF && e instanceof KDF.KdfOutOfMemoryError) return { code: 'keyDerivationOutOfMemory' };
+    if (KDF && e instanceof KDF.KdfError) return { code: 'keyDerivationFailed' };
+    if (e && typeof e.code === 'string') {
+      const out = { code: e.code };
+      if (Number.isFinite(e.capacity)) out.capacity = e.capacity;
+      return out;
+    }
+    return { code: 'unknown' };
+  }
+
+  /** Vlastný buffer presne na dĺžku (prenesie sa iba výsledok, nie väčší podkladový buffer). */
+  const own = (u) => (u.byteOffset === 0 && u.byteLength === u.buffer.byteLength ? u : u.slice());
+  const u8 = (v) => (v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : null);
+
+  async function handle(msg, onProgress) {
+    try {
+      await init();
+      if (msg.cmd === 'init') { setDevice(msg.device); return { result: true }; }
+      const { steg: Steg, sg1: SG1 } = M();
+      switch (msg.cmd) {
+        case 'inspect': {
+          const i = await Steg.inspect(u8(msg.image));
+          return { result: { width: i.width, height: i.height, slotCount: i.slotCount, wasReduced: i.wasReduced } };
+        }
+        case 'capacity': {
+          // Bez súboru (meno '') kapacita pre meno 0 B ako Mac (EmbedView.nameLength); inak meno, ako ho uloží jadro.
+          const cleanName = msg.name === '' ? '' : Steg.sanitizedFileName(String(msg.name));
+          const nameBytes = new TextEncoder().encode(cleanName).length;
+          return { result: { capacity: Math.max(0, SG1.capacity(msg.slotCount, nameBytes)), cleanName, nameBytes } };
+        }
+        case 'embed': {
+          const profile = embedProfile(msg.profile);
+          const r = await Steg.embed({ data: u8(msg.data), name: msg.name, image: u8(msg.image), password: msg.password, profile });
+          const png = own(r.png);
+          return { result: { png, name: r.name, profile }, transfer: [png.buffer] };
+        }
+        case 'extract': {
+          const order = extractProfiles(msg.profiles);
+          let r = null, used = null;
+          for (let i = 0; i < order.length && !r; i++) {
+            if (typeof onProgress === 'function') {
+              try { onProgress({ attempt: i + 1, total: order.length, profile: order[i] }); } catch (_) { /* iba informácia */ }
+            }
+            try {
+              r = await Steg.extract(u8(msg.image), msg.password, { profile: order[i] });
+              used = order[i];
+            } catch (e) {
+              // Zlé heslo a iný profil sa nedajú rozlíšiť: skúsi sa ďalší profil. Iná chyba (pamäť, obrázok…) hneď.
+              if (!(e && e.code === 'nothingFound')) throw e;
+            }
+          }
+          if (!r) throw { code: 'nothingFound' };
+          const data = own(r.data);
+          if (data !== r.data) r.data.fill(0);   // kópia odchádza; pôvodný pohľad na otvorený text vynulovať
+          return { result: { name: r.name, data, profile: used }, transfer: [data.buffer] };
+        }
+        default:
+          throw { code: 'param' };
+      }
+    } catch (e) {
+      throw errorInfo(e);
+    }
+  }
+
+  global.SGAppOps = Object.freeze({ handle, init, errorInfo });
+})(typeof globalThis !== 'undefined' ? globalThis : self);

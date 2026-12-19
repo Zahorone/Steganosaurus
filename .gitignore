@@ -1,0 +1,12 @@
+.DS_Store
+node_modules/
+# build outputs (only the published app/build/argon2.wasm is tracked)
+site/
+app/dist/
+app/build/*
+!app/build/argon2.wasm
+# private deployment target
+deploy/target.env
+deploy/target.npm.env
+# local marker of the export script
+.export-public

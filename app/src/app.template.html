@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<title>Steganosaurus</title>
+<meta name="claude:search" content="Steganosaurus skryje zašifrovaný súbor do obrázka PNG alebo BMP a heslom ho overí a vyberie späť – na počítači aj na mobile. Šifrovanie (Argon2id, AES-256-GCM) beží celé v prehliadači a nič sa neodosiela. Obrázky vložené v plnom režime sa dajú vymieňať s Mac a iPhone aplikáciou Steganosaurus oboma smermi.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<!-- CSP = testovacia stránka G1 + 'self' iba v script-src: runtime artefaktu claude.ai načítava moduly schopností hostiteľa (napr. downloads) ako skript z vlastného pôvodu (/_runtime/), bez 'self' ich prehliadač zablokuje (09g). -->
+<style>
+  /* Farby podľa ikony aplikácie (kubistická hlava muchy): bridlica, tmavá, oranžové oko, tyrkysová líca. */
+  :root {
+    color-scheme: light;
+    --bg: #eceef2; --surface: #ffffff; --surface2: #f5f6f8; --fg: #171b22; --muted: #4a5263; --line: #c5cbd4;
+    --accent: #c2510f; --accent-fg: #ffffff; --accent-soft: #c2510f1f; --focus: #c2510f;
+    --ok: #0f6b62; --ok-soft: #135e571a; --bad: #b3261e; --bad-soft: #b3261e14; --warn: #8a5300; --warn-soft: #d97b0a1f;
+    --info: #3c4a63;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #11141a; --surface: #1b2029; --surface2: #222833; --fg: #e8eaee; --muted: #a3abb8; --line: #384152;
+      --accent: #f08a3c; --accent-fg: #171b22; --accent-soft: #f08a3c26; --focus: #f5a467;
+      --ok: #5cc8b6; --ok-soft: #5cc8b61a; --bad: #ff8a80; --bad-soft: #ff8a8014; --warn: #e7ad4a; --warn-soft: #e7ad4a1a;
+      --info: #b6c2d6;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #11141a; --surface: #1b2029; --surface2: #222833; --fg: #e8eaee; --muted: #a3abb8; --line: #384152;
+    --accent: #f08a3c; --accent-fg: #171b22; --accent-soft: #f08a3c26; --focus: #f5a467;
+    --ok: #5cc8b6; --ok-soft: #5cc8b61a; --bad: #ff8a80; --bad-soft: #ff8a8014; --warn: #e7ad4a; --warn-soft: #e7ad4a1a;
+    --info: #b6c2d6;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 16px 40px; }
+  header.top { display: flex; align-items: center; gap: 16px; margin-bottom: 22px; }
+  header.top svg { width: 72px; height: 72px; flex: none; }
+  h1 { font-size: 1.75rem; line-height: 1.15; margin: 0; letter-spacing: -0.01em; }
+  .sub { margin: 4px 0 0; color: var(--muted); }
+  .tabs { display: inline-flex; background: var(--surface2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; margin-bottom: 18px; max-width: 100%; }
+  .tabs button { font: inherit; font-weight: 600; border: 0; background: transparent; color: var(--muted); padding: 7px 16px; border-radius: 7px; cursor: pointer; }
+  .tabs button[aria-selected="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px #0002; }
+  .tabs button:disabled { cursor: not-allowed; opacity: .6; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 20px; }
+  .step + .step { margin-top: 20px; }
+  h2 { font-size: 1.02rem; margin: 0 0 8px; }
+  .slot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 12px; background: var(--surface2); }
+  .slot.filled { border-style: solid; }
+  .slot.drag { border-color: var(--accent); background: var(--accent-soft); }
+  .slot .ico { width: 28px; height: 28px; flex: none; color: var(--muted); }
+  .slot-text { flex: 1 1 180px; min-width: 0; }
+  .slot-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .slot:not(.filled) .slot-name { color: var(--muted); }
+  .slot-detail { font-size: .85rem; color: var(--muted); }
+  .btn { font: inherit; border: 1px solid var(--line); background: var(--surface); color: var(--fg); border-radius: 8px; padding: 7px 14px; cursor: pointer; }
+  .btn:hover:not(:disabled) { border-color: var(--muted); }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; padding: 10px 20px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .vh { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  label.pw { display: block; margin-top: 8px; }
+  label.pw span { display: block; font-size: .85rem; color: var(--muted); margin-bottom: 2px; }
+  input[type="password"] { font: inherit; width: 100%; max-width: 420px; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--fg); }
+  input[type="password"]:disabled { opacity: .6; }
+  .notes:empty { display: none; }
+  .notes { margin-top: 8px; display: grid; gap: 6px; }
+  .note { display: flex; gap: 8px; align-items: flex-start; font-size: .92rem; padding: 7px 10px; border-radius: 8px; }
+  .note::before { flex: none; font-weight: 700; width: 1.1em; text-align: center; }
+  .note.info { color: var(--info); background: var(--surface2); } .note.info::before { content: "i"; }
+  .note.warning { color: var(--warn); background: var(--warn-soft); } .note.warning::before { content: "!"; }
+  .note.error { color: var(--bad); background: var(--bad-soft); } .note.error::before { content: "×"; }
+  .note.success { color: var(--ok); background: var(--ok-soft); } .note.success::before { content: "✓"; }
+  .note.notice { color: var(--muted); background: var(--surface2); } .note.notice::before { content: "–"; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 22px; }
+  .progress { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: .92rem; }
+  .progress[hidden] { display: none; }
+  .spin { width: 16px; height: 16px; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--accent); animation: sp 0.9s linear infinite; flex: none; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+  .result { margin-top: 16px; }
+  .found { margin-top: 10px; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--surface2); display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .found .slot-text { flex: 1 1 200px; }
+  .found .fname { font-weight: 600; overflow-wrap: anywhere; }
+  footer { margin-top: 20px; color: var(--muted); font-size: .88rem; display: grid; gap: 6px; }
+  /* Prepínač jazyka (iba webový variant; build ho vloží do hlavičky). */
+  /* Prepínač jazyka (krok Org L1): zoznam tlačidiel s natívnymi názvami; logické vlastnosti (RTL), pri mnohých jazykoch sa zalomí. */
+  .lang { margin-inline-start: auto; align-self: flex-start; display: inline-flex; flex-wrap: wrap; flex: 0 1 auto; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .lang button { font: inherit; font-size: .85rem; font-weight: 600; border: 0; background: var(--surface); color: var(--muted); padding: 4px 10px; cursor: pointer; }
+  .lang button + button { border-inline-start: 1px solid var(--line); }
+  .lang button[aria-pressed="true"] { background: var(--accent); color: var(--accent-fg); }
+  [hidden] { display: none !important; }
+  /* Záložná veta (krok Org 03): viditeľná iba ak skript stránky nenaštartuje; oneskorenie, aby pri bežnom štarte nebliklo. */
+  #boot-fallback { margin: 0 0 14px; animation: sg-boot 0s linear 1.5s both; }
+  @keyframes sg-boot { from { visibility: hidden; } to { visibility: visible; } }
+  #device-warn { margin: 0 0 14px; }
+  /* Voľba profilu KDF pri Vložiť (iba web na počítači, krok Org M2). */
+  fieldset.step { border: 0; margin: 20px 0 0; padding: 0; min-width: 0; }
+  fieldset.step legend { font-size: 1.02rem; font-weight: 700; margin: 0 0 8px; padding: 0; }
+  label.radio { display: flex; gap: 8px; align-items: flex-start; margin-top: 6px; font-size: .95rem; cursor: pointer; }
+  label.radio input { margin: 4px 0 0; flex: none; accent-color: var(--accent); }
+  label.radio input:disabled + span { opacity: .6; }
+  /* Krok Org M6: na tablete malý, nenápadný prepínač v jednom riadku (predvolený mobil). Legenda ostáva pre čítačky
+     (vizuálne skrytá), viditeľný nadpis v riadku je jej kópia bez čítania (aria-hidden). */
+  .opts-h { display: none; }
+  fieldset.step.compact { margin-top: 14px; color: var(--muted); font-size: .85rem; }
+  fieldset.step.compact legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  fieldset.step.compact .opts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
+  fieldset.step.compact .opts-h { display: inline; font-weight: 600; }
+  fieldset.step.compact label.radio { margin-top: 0; font-size: inherit; align-items: center; }
+  fieldset.step.compact label.radio input { margin: 0; }
+  @media (max-width: 480px) {
+    header.top svg { width: 56px; height: 56px; }
+    h1 { font-size: 1.45rem; }
+    .card { padding: 16px; }
+    .tabs { display: flex; }
+    .tabs button { flex: 1; padding: 7px 8px; }
+  }
+  /* Písma iba systémové (krok Org L1); lang na <html> rozlišuje znaky zh a ja. */
+  :lang(zh) { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif; }
+  :lang(ja) { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Yu Gothic", Meiryo, system-ui, sans-serif; }
+  :lang(fa) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", system-ui, sans-serif; }
+  /* Krok Org L3 + L4: prepínač so 4 a viac jazykmi ide na vlastný riadok pod nadpisom na každej šírke; pri 2 – 3 jazykoch sa nič nemení. */
+  header.top:has(.lang button:nth-child(4)) { flex-wrap: wrap; }
+  header.top:has(.lang button:nth-child(4)) > div:first-of-type { flex: 1 1 300px; min-width: 0; }  /* nadpis ostáva vedľa ikony, ak sa zmestí */
+  .lang:has(button:nth-child(4)) { flex: 1 1 100%; margin-inline-start: 0; }
+  .lang:has(button:nth-child(4)) button { flex: 1 1 auto; white-space: nowrap; }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <!-- Ilustrácia podľa ikony aplikácie (assets/AppIcon-1024.png), zjednodušená. -->
+  <svg viewBox="0 0 200 200" aria-hidden="true" focusable="false">
+    <rect x="4" y="4" width="192" height="192" rx="44" fill="#dfe3e8"/>
+    <g fill="none" stroke="#171b22" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+      <polyline points="64,31 79,39 89,56"/><polyline points="141,34 127,37 117,56"/>
+    </g>
+    <circle cx="64" cy="31" r="5.5" fill="#171b22"/><circle cx="141" cy="34" r="5.5" fill="#171b22"/>
+    <polygon points="102,49 59,64 47,106 92,118 105,92" fill="#171b22"/>
+    <polygon points="102,49 144,62 156,101 92,118 105,92" fill="#4a5263"/>
+    <polygon points="92,118 156,101 141,149 98,162" fill="#135e57"/>
+    <polygon points="47,106 92,118 64,150" fill="#353d4d"/>
+    <polygon points="64,150 92,118 98,162" fill="#171b22"/>
+    <ellipse cx="75" cy="92" rx="24" ry="30" fill="#f07a2e" stroke="#7a2a10" stroke-width="2.5"/>
+    <g stroke="#b9531c" stroke-width="1" opacity=".55">
+      <line x1="58" y1="74" x2="92" y2="74"/><line x1="52" y1="86" x2="98" y2="86"/><line x1="52" y1="98" x2="98" y2="98"/><line x1="56" y1="110" x2="94" y2="110"/>
+      <line x1="63" y1="66" x2="63" y2="118"/><line x1="75" y1="62" x2="75" y2="122"/><line x1="87" y1="66" x2="87" y2="118"/>
+    </g>
+    <circle cx="81" cy="85" r="4.5" fill="#ffffff"/>
+    <path d="M114 88 Q126 73 142 80 Q130 95 114 88 Z" fill="#f07a2e" stroke="#7a2a10" stroke-width="2"/>
+    <circle cx="125" cy="83" r="1.8" fill="#ffffff"/>
+    <polygon points="96,137 110,134 106,170 100,170" fill="#d97b0a" stroke="#171b22" stroke-width="2.2" stroke-linejoin="round"/>
+  </svg>
+  <div>
+    <h1 data-i18n="app.name"></h1>
+    <p class="sub" data-i18n="ui.subtitle"></p>
+  </div>
+</header>
+
+<main>
+  <p id="boot-fallback" class="note error" role="alert">Stránka sa nespustila (vypnutý JavaScript alebo chyba stránky). Načítajte ju znova alebo použite iný prehliadač.</p>
+  <p id="device-warn" class="note warning" role="status" hidden></p>
+  <div class="tabs" role="tablist" data-i18n-aria-label="ui.tabs.label">
+    <button type="button" role="tab" id="tab-embed" aria-selected="true" aria-controls="panel-embed" data-i18n="ui.tabs.embed"></button>
+    <button type="button" role="tab" id="tab-extract" aria-selected="false" aria-controls="panel-extract" tabindex="-1" data-i18n="ui.tabs.extract"></button>
+  </div>
+  <p id="mode-warn" class="note warning" hidden></p>
+
+  <!-- Vložiť -->
+  <section class="card" id="panel-embed" role="tabpanel" aria-labelledby="tab-embed">
+    <div class="step">
+      <h2 id="e-img-h" data-i18n="ui.embed.imageHeading"></h2>
+      <div class="slot" id="e-img-slot">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="2" fill="currentColor"/><path d="M4 18l5-5 3 3 3-4 5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <div class="slot-text"><div class="slot-name" id="e-img-name" dir="auto"></div><div class="slot-detail" id="e-img-detail"></div></div>
+        <button type="button" class="btn" id="e-img-btn" aria-describedby="e-img-h" data-i18n="ui.slot.choose"></button>
+        <input type="file" class="vh" id="e-img-input" tabindex="-1" aria-hidden="true" accept="image/png,image/bmp,image/*,.png,.bmp">
+      </div>
+      <div class="notes" id="e-img-notes" aria-live="polite"></div>
+    </div>
+
+    <div class="step">
+      <h2 id="e-file-h" data-i18n="ui.embed.fileHeading"></h2>
+      <div class="slot" id="e-file-slot">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 3v4h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <div class="slot-text"><div class="slot-name" id="e-file-name" dir="auto"></div><div class="slot-detail" id="e-file-detail"></div></div>
+        <button type="button" class="btn" id="e-file-btn" aria-describedby="e-file-h" data-i18n="ui.slot.choose"></button>
+        <input type="file" class="vh" id="e-file-input" tabindex="-1" aria-hidden="true">
+      </div>
+      <div class="notes" id="e-file-notes" aria-live="polite"></div>
+    </div>
+
+    <div class="step">
+      <h2 data-i18n="ui.embed.passwordHeading"></h2>
+      <label class="pw"><span data-i18n="ui.password.label"></span><input type="password" id="e-pw1" dir="auto" autocomplete="off" spellcheck="false"></label>
+      <label class="pw"><span data-i18n="ui.password.repeat"></span><input type="password" id="e-pw2" dir="auto" autocomplete="off" spellcheck="false"></label>
+      <div class="notes" id="e-pw-notes" aria-live="polite"></div>
+    </div>
+
+    <fieldset class="step" id="e-profile" hidden>
+      <legend data-i18n="ui.embed.profileHeading"></legend>
+      <div class="opts" id="e-profile-opts">
+      <span class="opts-h" aria-hidden="true" data-i18n="ui.embed.profileHeading"></span>
+      <label class="radio" id="e-profile-full-l"><input type="radio" name="e-profile" id="e-profile-full" value="full" checked><span id="e-profile-full-text" data-i18n="ui.embed.profileFull"></span></label>
+      <label class="radio" id="e-profile-mobile-l"><input type="radio" name="e-profile" id="e-profile-mobile" value="mobile"><span data-i18n="ui.embed.profileMobile"></span></label>
+      </div>
+    </fieldset>
+
+    <div class="actions">
+      <button type="button" class="btn primary" id="e-go" disabled data-i18n="ui.embed.run"></button>
+      <div class="progress" id="e-progress" hidden><span class="spin" aria-hidden="true"></span><span id="e-progress-text"></span><button type="button" class="btn" id="e-cancel" data-i18n="ui.cancel"></button></div>
+    </div>
+    <div class="result" id="e-result" aria-live="polite"></div>
+  </section>
+
+  <!-- Overiť a vybrať -->
+  <section class="card" id="panel-extract" role="tabpanel" aria-labelledby="tab-extract" hidden>
+    <div class="step">
+      <h2 id="x-img-h" data-i18n="ui.extract.imageHeading"></h2>
+      <div class="slot" id="x-img-slot">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="9" cy="10" r="2" fill="currentColor"/><path d="M4 18l5-5 3 3 3-4 5 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        <div class="slot-text"><div class="slot-name" id="x-img-name" dir="auto"></div><div class="slot-detail" id="x-img-detail"></div></div>
+        <button type="button" class="btn" id="x-img-btn" aria-describedby="x-img-h" data-i18n="ui.slot.choose"></button>
+        <input type="file" class="vh" id="x-img-input" tabindex="-1" aria-hidden="true" accept="image/png,image/bmp,image/*,.png,.bmp">
+      </div>
+      <div class="notes" id="x-img-notes" aria-live="polite"></div>
+    </div>
+
+    <div class="step">
+      <h2 data-i18n="ui.extract.passwordHeading"></h2>
+      <label class="pw"><span data-i18n="ui.password.label"></span><input type="password" id="x-pw" dir="auto" autocomplete="off" spellcheck="false"></label>
+    </div>
+
+    <div class="actions">
+      <button type="button" class="btn primary" id="x-go" disabled data-i18n="ui.extract.run"></button>
+      <div class="progress" id="x-progress" hidden><span class="spin" aria-hidden="true"></span><span id="x-progress-text"></span><button type="button" class="btn" id="x-cancel" data-i18n="ui.cancel"></button></div>
+    </div>
+    <div class="result" id="x-result" aria-live="polite"></div>
+  </section>
+</main>
+
+<footer>
+  <div data-i18n="ui.footer.noRecompress"></div>
+  <div data-i18n="ui.footer.privacy"></div>
+</footer>
+</div>
+
+<!-- Texty stránky (i18n/<jazyk>.json bez zmeny, ako application/json; krok Org 02). Artefakt: iba sk; web: zoznam i18n-langs a postavené jazyky (L1). -->
+//@@I18N@@
+
+<!-- Rozhranie KDF (src/kdf.js), klasický skript. Text je aj zdrojom Web Workera. -->
+<script id="kdf-src">
+//@@KDF_JS@@
+</script>
+
+<!-- ES moduly src/image.js, src/sg1.js, src/steg.js – text bez zmeny (nespúšťa sa priamo; pozri loader-src). -->
+<script id="mod-image" type="text/plain">
+//@@IMAGE_JS@@
+</script>
+<script id="mod-sg1" type="text/plain">
+//@@SG1_JS@@
+</script>
+<script id="mod-steg" type="text/plain">
+//@@STEG_JS@@
+</script>
+
+<!-- Loader (src/loader.js = loader testovacej stránky 09d2): text modulov → jeden klasický skript (globalThis.SGModules). -->
+<script id="loader-src">
+//@@LOADER_JS@@
+</script>
+
+<!-- Dáta stránky: argon2.wasm (base64) a jeho SHA-256 z buildu. -->
+<script id="page-data">
+//@@PAGE_DATA@@
+</script>
+
+<!-- Pomocné funkcie bez DOM (src/app-util.js): mená výstupu, ZIP, texty. -->
+<script id="app-util">
+//@@APP_UTIL_JS@@
+</script>
+
+<!-- Operácie (src/app-worker.js): bežia vo Workeri; v hlavnom vlákne iba v záložnom režime. -->
+<script id="app-worker">
+//@@APP_WORKER_JS@@
+</script>
+
+<!-- Obsluha správ vo Workeri (iba sa vloží do Blobu). -->
+<script id="worker-glue" type="text/plain">
+self.onmessage = async function (ev) {
+  const msg = ev.data;
+  try {
+    const r = await self.SGAppOps.handle(msg, (p) => self.postMessage({ id: msg.id, progress: p }));
+    self.postMessage({ id: msg.id, ok: true, result: r.result }, r.transfer || []);
+  } catch (e) {
+    self.postMessage({ id: msg.id, ok: false, error: e && typeof e.code === 'string' ? e : { code: 'unknown' } });
+  }
+};
+</script>
+
+<!-- Stránka (DOM). -->
+<script id="app-ui">
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const A = window.SGApp;
+  const MB = 1024 * 1024;
+  // Variant stránky (artifact/web) iba z dát zostavy; chýbajúci alebo neznámy = chyba štartu (nič sa nespustí).
+  const TARGET = A.pageTarget(window.SG_PAGE);
+
+  /* ------------------------------------------------------------ jazyk (krok Org 02, L1)
+     Texty sú v blokoch i18n-<kód> (JSON z i18n/), zoznam postavených jazykov v bloku i18n-langs (z web/langs.json, L1).
+     Artefakt má iba sk a jazyk nemení; web volí podľa ?lang=, inak iba prvého jazyka prehliadača, inak en (ako nginx
+     na úvode) a prepína bez obnovenia stránky. Hlášky sa držia ako kód + parametre a text sa skladá až pri vykreslení,
+     takže prepnutie preloží aj zobrazenú hlášku. Nič sa neukladá (žiadne úložisko, iba adresa). */
+  const WEB = TARGET === 'web';
+  // Web bez platného bloku i18n-langs = chyba štartu (fail closed); artefakt iba slovenčina.
+  const LANG_LIST = WEB ? A.parseLangs(JSON.parse($('i18n-langs').textContent)) : [A.BASE_LANGS[0]];
+  const DICTS = Object.create(null);   // iba vlastné kľúče (09f m1): jazyk mimo zoznamu neexistuje
+  const DIRS = Object.create(null);
+  for (const l of LANG_LIST) { const el = $('i18n-' + l.code); if (el) { DICTS[l.code] = JSON.parse(el.textContent); DIRS[l.code] = l.dir; } }
+  let LANG = 'sk';
+  if (WEB) {
+    const nav = window.navigator;
+    const langs = nav && Array.isArray(nav.languages) && nav.languages.length ? nav.languages : nav && nav.language ? [nav.language] : [];
+    const picked = A.pickLang(window.location ? window.location.search : '', langs, LANG_LIST);
+    if (Object.hasOwn(DICTS, picked)) LANG = picked;
+  }
+  A.setStrings(DICTS[LANG], DIRS[LANG]);
+
+  /* ------------------------------------------------------------ bežec: Worker z blob:, záloha hlavné vlákno */
+  let runner = null, runnerP = null, seq = 0;
+  /* Krok Org T1: WebAssembly sa overí hneď pri štarte (synchrónne, bez siete). Bez neho nejde ani čítanie obrázka (každý
+     príkaz najprv inicializuje KDF), takže sa Worker vôbec nespúšťa: hore jasná hláška msg.noWasm (nie msg.failed),
+     tlačidlá Vložiť a Vybrať ostanú vypnuté a výber obrázka ukáže tú istú hlášku. */
+  let noWasm = !A.wasmAvailable(window.WebAssembly);
+  function markNoWasm() {
+    noWasm = true;
+    modeWarn = { kind: 'error', err: { code: 'noWasm' } };
+    renderModeWarn(); renderEmbed(); renderExtract();
+  }
+
+  function moduleTexts() {
+    return { image: $('mod-image').textContent, sg1: $('mod-sg1').textContent, steg: $('mod-steg').textContent };
+  }
+
+  function startWorker() {
+    return new Promise((resolve, reject) => {
+      let worker, url;
+      try {
+        const src = [$('kdf-src').textContent, window.SGLoader.bundle(moduleTexts()), $('page-data').textContent,
+                     $('app-worker').textContent, $('worker-glue').textContent].join('\n');
+        url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        worker = new Worker(url);
+      } catch (e) { if (url) URL.revokeObjectURL(url); reject(e); return; }
+      const pending = new Map();
+      let dead = false;
+      const r = { mode: 'worker' };
+      // Pád, časový limit alebo zrušenie: Worker ukončiť, všetky čakajúce volania odmietnuť; ďalšie volanie
+      // vytvorí nový Worker (09 M3/M4: stránka neostane v „beží…“).
+      r.kill = (code) => {
+        if (dead) return;
+        dead = true;
+        try { worker.terminate(); } catch (_) { /* nič */ }
+        for (const [, p] of pending) { clearTimeout(p.timer); p.reject({ code }); }
+        pending.clear();
+        if (runner === r) { runner = null; runnerP = null; }
+      };
+      worker.onmessage = (ev) => {
+        const m = ev.data, p = pending.get(m && m.id);
+        if (!p) return;
+        // Krok Org M2: správa o priebehu (pokus k/n pri výbere) – volanie ešte beží.
+        if (Object.hasOwn(m, 'progress')) { if (p.onProgress) { try { p.onProgress(m.progress); } catch (_) { /* nič */ } } return; }
+        pending.delete(m.id);
+        clearTimeout(p.timer);
+        m.ok ? p.resolve(m.result) : p.reject(m.error || { code: 'unknown' });
+      };
+      worker.onerror = (ev) => { if (ev && ev.preventDefault) ev.preventDefault(); r.kill('workerCrashed'); };
+      worker.onmessageerror = () => r.kill('workerCrashed');
+      r.call = (cmd, payload, timeoutMs, onProgress) => new Promise((res, rej) => {
+        if (dead) { rej({ code: 'workerCrashed' }); return; }
+        const id = ++seq;
+        const timer = setTimeout(() => r.kill('timeout'), timeoutMs);
+        pending.set(id, { resolve: res, reject: rej, timer, onProgress });
+        try {
+          worker.postMessage(Object.assign({ id, cmd }, payload));
+        } catch (e) {
+          // M8: synchrónna výnimka (klonovanie dát, pamäť) – zrušiť časovač aj čakanie, inak by neskorší „timeout“
+          // zabil Worker inej operácie. Worker ostáva použiteľný; UI dostane kód (RangeError = pamäť).
+          clearTimeout(timer);
+          pending.delete(id);
+          rej(e instanceof RangeError || (e && e.name === 'RangeError') ? { code: 'outOfMemory' } : { code: 'unknown' });
+        }
+      });
+      // Krok Org M2: zariadenie (mobil/počítač) sa Workeru oznámi pri štarte a ďalej sa nedá zmeniť (tablet = počítač, M6).
+      r.call('init', { device: WORKER_DEVICE }, 30000).then(() => { URL.revokeObjectURL(url); resolve(r); },
+        (e) => { URL.revokeObjectURL(url); r.kill('workerCrashed'); reject(e); });
+    });
+  }
+
+  async function startMain(reason) {
+    if (!window.SGModules) {
+      const s = document.createElement('script');
+      s.textContent = window.SGLoader.bundle(moduleTexts());
+      document.head.appendChild(s);
+      if (!window.SGModules) throw { code: 'startFailed' };
+    }
+    // Krok Org T1: surová chyba init (pred prevodom na kód v handle) – chyba WebAssembly = msg.noWasm; inak ako doteraz.
+    try { await window.SGAppOps.init(); } catch (e) { if (A.isWasmError(e, window.WebAssembly)) throw { code: 'noWasm' }; }
+    await window.SGAppOps.handle({ cmd: 'init', device: WORKER_DEVICE });
+    modeWarn = { kind: 'warning', key: 'msg.workerFallback', reasonCode: reason };
+    renderModeWarn();
+    return {
+      mode: 'main',
+      kill: () => {},
+      call: async (cmd, payload, timeoutMs, onProgress) => {
+        await new Promise((res) => setTimeout(res, 50));   // nech sa „beží…“ vykreslí
+        return (await window.SGAppOps.handle(Object.assign({ cmd }, payload), onProgress)).result;
+      },
+    };
+  }
+
+  function getRunner() {
+    if (!TARGET) return Promise.reject({ code: 'pageInvalid' });
+    if (noWasm) return Promise.reject({ code: 'noWasm' });
+    if (runner) return Promise.resolve(runner);
+    if (!runnerP) {
+      runnerP = startWorker().catch((e) => {
+        // M10: do upozornenia ide iba kód (text z i18n), nikdy surový e.message prehliadača.
+        return startMain(e && typeof e.code === 'string' ? e.code : null);
+      }).then((r) => { runner = r; return r; }, (e) => {
+        runnerP = null;
+        // Krok Org T1: Worker aj záloha zlyhali a chyba patrí WebAssembly (aj keď kontrola pri štarte prešla) → msg.noWasm.
+        if ((e && e.code === 'noWasm') || !A.wasmAvailable(window.WebAssembly)) { markNoWasm(); throw { code: 'noWasm' }; }
+        throw e && e.code ? e : { code: 'startFailed' };
+      });
+    }
+    return runnerP;
+  }
+
+  /* ------------------------------------------------------------ zrušenie (09f M1, M2)
+     Každá operácia (Vložiť, Overiť a vybrať) má vlastný token. Zrušiť ho nastaví; každé čakanie operácie (čítanie
+     súboru, štart Workera vrátane init, výpočet) skončí hneď kódom `cancelled`. Worker, ktorý sa medzitým spustil,
+     ostane pripravený; zabije sa iba ak práve počíta (kill('cancelled')). */
+  let curOp = null;
+
+  function newToken() {
+    let fail;
+    const t = { cancelled: false, computing: false, runner: null };
+    t.cancelP = new Promise((_, rej) => { fail = rej; });
+    t.cancelP.catch(() => {});
+    t.cancel = () => { if (!t.cancelled) { t.cancelled = true; fail({ code: 'cancelled' }); } };
+    return t;
+  }
+
+  /** await s kontrolou tokenu: zrušenie preruší čakanie; po skončení sa token skontroluje znova. */
+  async function step(t, p) {
+    const v = await Promise.race([p, t.cancelP]);
+    if (t.cancelled) throw { code: 'cancelled' };
+    return v;
+  }
+
+  function hideCancel() { $('e-cancel').hidden = true; $('x-cancel').hidden = true; }
+
+  async function op(cmd, payload, timeoutMs, t, onProgress) {
+    if (!t) return (await getRunner()).call(cmd, payload, timeoutMs);
+    const r = await step(t, getRunner());
+    if (r.mode === 'main') hideCancel();   // záložný režim potvrdený: tam sa zrušiť nedá
+    t.runner = r; t.computing = true;
+    try { return await step(t, r.call(cmd, payload, timeoutMs, onProgress)); } finally { t.computing = false; }
+  }
+
+  function cancelRunning() {
+    const t = curOp;
+    if (!t || t.cancelled) return;
+    t.cancel();
+    if (t.computing && t.runner && t.runner.mode === 'worker') t.runner.kill('cancelled');
+  }
+
+  /* ------------------------------------------------------------ sťahovanie (09f M3–M5, B1) */
+  const USE_TIMEOUT_MS = 15000;    // claude.use() bez hostiteľa môže trvať 60+ s
+  const SAVE_SLOW_MS = 120000;     // potom sa uvoľní príznak sťahovania
+
+  /** claude.use("downloads") pri kliknutí; null/chyba/časový limit → null (nepamätá sa, ďalšie kliknutie skúsi znova). */
+  function downloadsNamespace(c, use) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), USE_TIMEOUT_MS);
+      Promise.resolve().then(() => use.call(c, 'downloads')).then(
+        (d) => { clearTimeout(timer); resolve(d || null); },
+        () => { clearTimeout(timer); resolve(null); });
+    });
+  }
+
+  /** Stiahnutie cez <a download> (Blob + URL.createObjectURL, URL sa uvoľní po 60 s). */
+  function anchorDownload(filename, blob) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.rel = 'noopener'; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    return note('success', 'download.started', { filename });
+  }
+
+  /** Ponúkne súbor na stiahnutie (iba po kliknutí). Vráti {kind, text}. Bez automatického opakovania.
+   *  Web: vždy <a download>, objekt claude sa vôbec nečíta. Artefakt: zisťuje sa pri každom kliknutí (B1); z objektu
+   *  claude sa číta iba `use`. Vráti hlášku ako kód + parametre (text až pri vykreslení). */
+  async function offerDownload(filename, bytes, onSlow) {
+    const blob = new Blob([bytes], { type: 'application/octet-stream' });
+    if (TARGET === 'web') return anchorDownload(filename, blob);
+    if (TARGET !== 'artifact') return errNote({ code: 'pageInvalid' });
+    const c = window.claude;
+    const use = c ? c.use : undefined;
+    if (typeof use !== 'function') {
+      // Mimo artefaktu (lokálny súbor): záložne <a download>.
+      return anchorDownload(filename, blob);
+    }
+    const d = await downloadsNamespace(c, use);
+    if (!d || typeof d.save !== 'function') return dlNote('error', 'unavailable');
+    let slow = null;
+    try {
+      const p = d.save({ filename, data: blob });
+      slow = setTimeout(() => { if (onSlow) onSlow(); }, SAVE_SLOW_MS);
+      const r = await p;
+      const status = r ? r.status : undefined;
+      if (status === 'saved') return note('success', 'download.saved', { filename });
+      if (status === 'delivered') return note('success', 'download.delivered', { filename });
+      return note('notice', 'download.accepted', { filename });
+    } catch (e) {
+      const code = e && typeof e.code === 'string' ? e.code : 'unavailable';
+      return dlNote(code === 'declined' ? 'notice' : 'error', code);
+    } finally {
+      clearTimeout(slow);
+    }
+  }
+
+  /* ------------------------------------------------------------ pomocné UI */
+  /** Hlášky: {kind, key, params} (text z i18n), {kind, err} (kód chyby), {kind, dl} (kód chyby sťahovania)
+   *  alebo {kind, text} (už preložený text, iba ak sa počíta pri každom vykreslení). */
+  const note = (kind, key, params) => ({ kind, key, params });
+  // Krok Org M2a: chyba nesie profil, pri ktorom vznikla (hláška o pamäti uvádza jeho pamäť); bez profilu = predvolený profil zariadenia.
+  const errNote = (e, profile) => (profile ? { kind: 'error', err: e, profile } : { kind: 'error', err: e });
+  const memParams = (profile) => ({ memory: A.profileMemory(profile || PLAN.embedDefault) });
+  /** M7: RangeError v hlavnom vlákne (čítanie súboru, kópia, klonovanie) = nedostatok pamäte. */
+  const isRangeError = (e) => e instanceof RangeError || (!!e && e.name === 'RangeError');
+  const dlNote = (kind, code) => ({ kind, dl: code });
+  function noteText(n) {
+    // Object.hasOwn: aj errNote(undefined) je chyba → msg.failed (nie prázdny text; 02 MINOR 3).
+    // Krok Org M2: k chybe môže patriť rada (napr. msg.tryMobileMode „Skúste režim iPhone / iPad.“) – kľúč, text pri vykreslení.
+    if (Object.hasOwn(n, 'err')) {
+      const text = A.message(n.err, memParams(n.profile));
+      return Object.hasOwn(n, 'hint') ? text + ' ' + A.t(n.hint) : text;
+    }
+    if (Object.hasOwn(n, 'dl')) return A.downloadMessage(n.dl);
+    if (Object.hasOwn(n, 'key')) return A.t(n.key, n.params);
+    return typeof n.text === 'string' ? n.text : A.t('msg.failed');
+  }
+  function notes(el, list) {
+    el.textContent = '';
+    for (const n of list) {
+      if (!n) continue;
+      const d = document.createElement('div');
+      d.className = 'note ' + n.kind;
+      d.textContent = noteText(n);
+      el.appendChild(d);
+    }
+  }
+
+  // Upozornenie nad záložkami (záložný režim alebo chyba štartu) – kód + parametre, text pri vykreslení.
+  let modeWarn = null;
+  function renderModeWarn() {
+    const w = $('mode-warn');
+    if (!modeWarn) { w.hidden = true; return; }
+    w.className = 'note ' + modeWarn.kind;
+    w.textContent = Object.hasOwn(modeWarn, 'err') ? A.message(modeWarn.err, memParams())
+      : A.t(modeWarn.key, { reason: A.reasonText(modeWarn.reasonCode, memParams()) });
+    w.hidden = false;
+  }
+
+  /* ------------------------------------------------------------ mobil a slabý prehliadač (krok Org 03)
+     Iba upozornenie nad záložkami, aplikáciu neblokuje. Čítajú sa iba navigator.userAgentData.mobile,
+     navigator.deviceMemory, (pointer: coarse) a rozmer obrazovky – nie reťazec User-Agent; nič sa neukladá ani neodosiela. */
+  function deviceInfo() {
+    const info = { mobile: undefined, coarse: false, screenMin: null, deviceMemory: undefined };
+    try {
+      const nav = window.navigator;
+      if (nav) {
+        const uad = nav.userAgentData;
+        if (uad && typeof uad.mobile === 'boolean') info.mobile = uad.mobile;
+        if (typeof nav.deviceMemory === 'number') info.deviceMemory = nav.deviceMemory;
+      }
+    } catch (_) { /* nič */ }
+    try { info.coarse = !!(typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches); } catch (_) { /* nič */ }
+    try { const sc = window.screen; if (sc) info.screenMin = Math.min(sc.width, sc.height); } catch (_) { /* nič */ }
+    return info;
+  }
+  let deviceWarn = null, deviceKind = 'desktop';
+  try { const di = deviceInfo(); deviceWarn = A.deviceWarning(di); deviceKind = A.deviceClass(di); } catch (_) { deviceWarn = null; deviceKind = 'desktop'; }
+  /* Krok Org M2: profily KDF podľa zariadenia (detekcia = deviceWarning, krok 03). Web + mobil: iba mobilný režim
+     (256 MiB) a pruh režimu (msg.mobileMode; deviceWarning vráti na mobile null – krok Org T1); Worker 2 GiB na mobile odmietne.
+     Web + počítač: voľba pri Vložiť (predvolený plný), Vybrať skúša mobil → plný. Nič sa neukladá.
+     Krok Org M6: web + tablet (dotyk, nie mobil – napr. iPad): malá voľba, predvolený mobil; Worker ako na počítači
+     (plný režim sa na tablete neodmieta). */
+  const PLAN = A.profilePlan(TARGET, deviceKind);
+  const WORKER_DEVICE = PLAN.device === 'mobile' ? 'mobile' : 'desktop';
+  if (PLAN.device === 'tablet') {
+    $('e-profile').classList.add('compact');
+    $('e-profile-full-text').setAttribute('data-i18n', 'ui.embed.profileFullTablet');
+    $('e-profile-opts').insertBefore($('e-profile-mobile-l'), $('e-profile-full-l'));   // predvolený (mobil) prvý
+  }
+  // Začiatočná voľba = predvolený profil zariadenia (v HTML je zaškrtnutý plný).
+  $('e-profile-full').checked = PLAN.embedDefault === 'full'; $('e-profile-mobile').checked = PLAN.embedDefault === 'mobile';
+  function renderDeviceWarn() {
+    const w = $('device-warn');
+    if (!w) return;
+    const key = PLAN.banner ? 'msg.mobileMode' : deviceWarn;
+    if (!key) { w.hidden = true; w.textContent = ''; return; }
+    w.className = 'note ' + (PLAN.banner ? 'info' : 'warning');
+    w.textContent = A.t(key);
+    w.hidden = false;
+  }
+
+  let busy = false;
+  let busyStarted = 0, busyTimer = null, busyWhich = null, busySecs = null;
+  const PROGRESS = { e: 'ui.embed.progress', x: 'ui.extract.progress' };
+  // Krok Org M2: profil a pokus k/n, ktorý práve beží (text priebehu uvádza skutočnú pamäť).
+  const busyStep = { e: { profile: PLAN.embedDefault, attempt: 1, total: 1 },
+                     x: { profile: PLAN.extractOrder[0], attempt: 1, total: PLAN.extractOrder.length } };
+  function progressText(id) {
+    const s = busyStep[id];
+    const text = A.t(PROGRESS[id], { memory: A.profileMemory(s.profile) });
+    return s.total > 1 ? A.t('ui.progress.step', { attempt: s.attempt, total: s.total, text }) : text;
+  }
+  /** Text „beží…“; po prvej sekunde s počtom sekúnd (ako doteraz). */
+  function renderProgress() {
+    for (const id of ['e', 'x']) {
+      const base = progressText(id);
+      $(id + '-progress-text').textContent = busy && busyWhich === id && busySecs !== null
+        ? A.t('ui.progress.elapsed', { text: base, seconds: busySecs }) : base;
+    }
+  }
+  function setBusy(on, which) {
+    busy = on;
+    for (const el of document.querySelectorAll('input, .slot .btn, .tabs button')) el.disabled = on;
+    for (const id of ['e', 'x']) {
+      const p = $(id + '-progress');
+      p.hidden = !(on && which === id);
+      // Zrušiť pri každej operácii (aj keď Worker ešte neexistuje); skryté iba v potvrdenom záložnom režime.
+      $(id + '-cancel').hidden = !!(runner && runner.mode === 'main');
+    }
+    clearInterval(busyTimer);
+    busyWhich = on ? which : null;
+    busySecs = null;
+    if (on) {
+      busyStarted = Date.now();
+      busyTimer = setInterval(() => {
+        busySecs = Math.floor((Date.now() - busyStarted) / 1000);
+        renderProgress();
+      }, 1000);
+    }
+    renderProgress();
+    renderEmbed(); renderExtract();
+  }
+
+  /* ------------------------------------------------------------ fokus po operácii (M11)
+     Po skončení Vložiť / Overiť a vybrať ide fokus na tlačidlo Stiahnuť (ak je výsledok), inak na hlášku výsledku.
+     Prekreslenie výsledku (napr. hláška sťahovania) vráti fokus na nové tlačidlo, ak bol na starom. */
+  const dlBtn = { e: null, x: null };
+  function hadFocus(btn) { return !!btn && document.activeElement === btn; }
+  function focusOutcome(which) {
+    const btn = dlBtn[which];
+    if (btn && !btn.disabled) { btn.focus(); return; }
+    const res = $(which + '-result');
+    res.tabIndex = -1;
+    res.focus();
+  }
+
+  const timeoutFor = (imageBytes, dataBytes) => 120000 + 4000 * Math.ceil(imageBytes / MB) + 2000 * Math.ceil((dataBytes || 0) / MB);
+
+  /* ------------------------------------------------------------ Vložiť */
+  const E = { gen: 0, imgGen: 0, fileGen: 0, imageFile: null, imageBytes: null, info: null, inspecting: false, imageError: null,
+              file: null, fileError: null, cap: null, outcome: null, result: null, dl: null };
+
+  function resetEmbed() {
+    E.gen++; E.imgGen++; E.fileGen++;
+    Object.assign(E, { imageFile: null, imageBytes: null, info: null, inspecting: false, imageError: null,
+                       file: null, fileError: null, cap: null, outcome: null, result: null, dl: null });
+    $('e-pw1').value = ''; $('e-pw2').value = '';
+    // Predvolený profil zariadenia (počítač plný, tablet mobil – krok Org M6); nič sa nepamätá.
+    $('e-profile-full').checked = PLAN.embedDefault === 'full'; $('e-profile-mobile').checked = PLAN.embedDefault === 'mobile';
+    renderEmbed();
+  }
+
+  /** Profil pre Vložiť: web na počítači a tablete podľa voľby (iba 'full' | 'mobile'), inak podľa zariadenia. */
+  function embedProfile() {
+    if (!PLAN.choice) return PLAN.embedDefault;
+    const full = $('e-profile-full').checked === true, mobile = $('e-profile-mobile').checked === true;
+    // Iba jednoznačná voľba; inak predvolený profil zariadenia (počítač plný, tablet mobil – krok Org M6).
+    return full !== mobile ? (full ? 'full' : 'mobile') : PLAN.embedDefault;
+  }
+
+  function passwordsOK() { const a = $('e-pw1').value; return a.length > 0 && a === $('e-pw2').value; }
+
+  function canEmbed() {
+    return !busy && !noWasm && !E.inspecting && !!E.info && !!E.file && !E.fileError && !!E.cap && E.file.size <= E.cap.capacity && passwordsOK();
+  }
+
+  function renderEmbed() {
+    // M9: počas načítania obrázka (aj mimo busy) sa režim nedá prepnúť.
+    $('tab-embed').disabled = $('tab-extract').disabled = busy || E.inspecting;
+    $('e-img-slot').classList.toggle('filled', !!E.imageFile);
+    $('e-img-name').textContent = E.imageFile ? E.imageFile.name : A.t('ui.slot.imagePlaceholder');
+    $('e-img-detail').textContent = E.inspecting ? A.t('ui.slot.loading')
+      : E.info ? A.t('ui.embed.imageDetail', { width: E.info.width, height: E.info.height,
+        capacity: E.cap ? A.formatSize(E.cap.capacity) : A.formatSize(E.info.capacity0) }) : '';
+    notes($('e-img-notes'), [
+      E.imageError && errNote(E.imageError),
+      E.info && E.info.wasReduced && note('info', 'msg.image16bit'),
+    ]);
+    $('e-file-slot').classList.toggle('filled', !!E.file);
+    $('e-file-name').textContent = E.file ? E.file.name : A.t('ui.slot.filePlaceholder');
+    $('e-file-detail').textContent = E.file && !E.fileError ? A.formatSize(E.file.size) : '';
+    notes($('e-file-notes'), [
+      E.fileError && errNote(E.fileError),
+      E.file && !E.fileError && E.cap && A.capacityNote(E.file.size, E.cap.capacity),
+    ]);
+    const p2 = $('e-pw2').value;
+    notes($('e-pw-notes'), [p2.length && $('e-pw1').value !== p2 && note('error', 'msg.passwordsMismatch')]);
+    $('e-go').disabled = !canEmbed();
+    $('e-profile').hidden = !PLAN.choice;
+
+    const res = $('e-result');
+    const keepFocus = hadFocus(dlBtn.e);
+    dlBtn.e = null;
+    res.textContent = '';
+    if (E.outcome) { const d = document.createElement('div'); notes(d, [E.outcome]); res.appendChild(d.firstChild); }
+    if (E.result) {
+      const box = document.createElement('div'); box.className = 'found';
+      const t = document.createElement('div'); t.className = 'slot-text';
+      const n = document.createElement('div'); n.className = 'fname'; n.dir = 'auto'; n.textContent = E.result.filename;
+      const s = document.createElement('div'); s.className = 'slot-detail'; s.textContent = A.t('ui.embed.resultDetail', { size: A.formatSize(E.result.png.length) });
+      t.append(n, s);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn primary'; b.id = 'e-download';
+      b.textContent = A.t('ui.embed.download'); b.disabled = busy || downloading;
+      b.onclick = () => download(E, E.result.filename, E.result.png);
+      box.append(t, b);
+      res.appendChild(box);
+      dlBtn.e = b;
+      if (keepFocus) b.focus();
+      if (E.dl) { const d = document.createElement('div'); d.className = 'notes'; notes(d, [E.dl]); res.appendChild(d); }
+    }
+  }
+
+  // Generácie: E.gen = platnosť výsledku (mení ju každá zmena vstupu), E.imgGen = načítanie obrázka,
+  // E.fileGen = kapacita pre meno súboru. Zmena súboru nezahodí bežiace načítanie obrázka (Mac, krok 02 MINOR 1).
+  async function refreshCapacity() {
+    const imgGen = E.imgGen, fileGen = E.fileGen;
+    if (!E.info || !E.file || E.fileError) { E.cap = null; return; }
+    try {
+      const c = await op('capacity', { slotCount: E.info.slotCount, name: E.file.name }, 30000);
+      if (imgGen === E.imgGen && fileGen === E.fileGen) E.cap = c;
+    } catch (e) { if (imgGen === E.imgGen && fileGen === E.fileGen) E.fileError = e; }
+  }
+
+  async function pickEmbedImage(file, isDir) {
+    E.gen++;
+    const imgGen = ++E.imgGen;
+    Object.assign(E, { imageFile: file, imageBytes: null, info: null, inspecting: !isDir,
+                       imageError: isDir ? { code: 'unreadableImage' } : null, cap: null, outcome: null, result: null, dl: null });
+    renderEmbed();
+    if (isDir) return;
+    try {
+      const bytes = await file.arrayBuffer();
+      if (imgGen !== E.imgGen) return;
+      const info = await op('inspect', { image: bytes }, 60000 + 2000 * Math.ceil(bytes.byteLength / MB));
+      if (imgGen !== E.imgGen) return;
+      const c0 = await op('capacity', { slotCount: info.slotCount, name: '' }, 30000);
+      if (imgGen !== E.imgGen) return;
+      E.imageBytes = bytes;
+      E.info = Object.assign({ capacity0: c0.capacity }, info);
+      await refreshCapacity();
+    } catch (e) {
+      if (imgGen !== E.imgGen) return;
+      E.imageError = isRangeError(e) ? { code: 'outOfMemory' }
+        : e instanceof DOMException || e instanceof TypeError ? { code: 'unreadableImage' } : e;
+    }
+    if (imgGen !== E.imgGen) return;
+    E.inspecting = false;
+    renderEmbed();
+  }
+
+  async function pickEmbedFile(file, isDir) {
+    E.gen++;
+    const fileGen = ++E.fileGen;
+    Object.assign(E, { file, fileError: isDir ? { code: 'notAFile' } : null, cap: null, outcome: null, result: null, dl: null });
+    renderEmbed();
+    await refreshCapacity();
+    if (fileGen === E.fileGen) renderEmbed();
+  }
+
+  async function doEmbed() {
+    if (!canEmbed()) return;
+    // 09f m2: nový výpočet = nová generácia; neskorý výsledok sťahovania predchádzajúceho výsledku sa ignoruje.
+    const gen = ++E.gen, file = E.file, imageFile = E.imageFile, image = E.imageBytes;
+    const password = $('e-pw1').value;
+    const profile = embedProfile();
+    E.outcome = null; E.result = null; E.dl = null;
+    const t = curOp = newToken();
+    busyStep.e = { profile, attempt: 1, total: 1 };
+    setBusy(true, 'e');
+    let outcome, result = null;
+    try {
+      let data = await step(t, file.arrayBuffer().catch((e) => { throw isRangeError(e) ? { code: 'outOfMemory' } : { code: 'fileUnreadable' }; }));
+      const r = await op('embed', { data, name: file.name, image, password, profile }, timeoutFor(image.byteLength, data.byteLength), t);
+      data = null;
+      result = { png: r.png, name: r.name, filename: A.embedOutputName(imageFile.name) };
+      outcome = note('success', 'msg.embedDone', { name: r.name });
+    } catch (e) {
+      outcome = errNote(e, profile);
+      // Plný režim na počítači a chyba pamäte → rada skúsiť mobilný režim.
+      if (PLAN.choice && profile === 'full' && e && A.memoryHint(e.code)) outcome.hint = 'msg.tryMobileMode';
+    } finally {
+      $('e-pw1').value = ''; $('e-pw2').value = '';   // heslá po operácii vyprázdniť (ako Mac)
+      if (curOp === t) curOp = null;
+    }
+    if (t.cancelled) { outcome = errNote({ code: 'cancelled' }); result = null; }
+    if (gen === E.gen) { E.outcome = outcome; E.result = result; }
+    setBusy(false);
+    focusOutcome('e');
+  }
+
+  /* ------------------------------------------------------------ Overiť a vybrať */
+  const X = { gen: 0, imageFile: null, outcome: null, result: null, dl: null };
+
+  function resetExtract() {
+    X.gen++;
+    Object.assign(X, { imageFile: null, outcome: null, result: null, dl: null });
+    $('x-pw').value = '';
+    renderExtract();
+  }
+
+  const canExtract = () => !busy && !noWasm && !!X.imageFile && $('x-pw').value.length > 0;
+
+  function renderExtract() {
+    $('x-img-slot').classList.toggle('filled', !!X.imageFile);
+    $('x-img-name').textContent = X.imageFile ? X.imageFile.name : A.t('ui.slot.imagePlaceholder');
+    $('x-img-detail').textContent = X.imageFile ? A.formatSize(X.imageFile.size) : '';
+    $('x-go').disabled = !canExtract();
+    const res = $('x-result');
+    const keepFocus = hadFocus(dlBtn.x);
+    dlBtn.x = null;
+    res.textContent = '';
+    if (X.outcome) { const d = document.createElement('div'); notes(d, [X.outcome]); res.appendChild(d.firstChild); }
+    if (X.result) {
+      const box = document.createElement('div'); box.className = 'found';
+      const t = document.createElement('div'); t.className = 'slot-text';
+      const n = document.createElement('div'); n.className = 'fname'; n.dir = 'auto'; n.textContent = X.result.name;
+      const s = document.createElement('div'); s.className = 'slot-detail'; s.textContent = A.formatSize(X.result.data.length);
+      t.append(n, s);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn primary'; b.id = 'x-download';
+      b.textContent = A.t(X.result.plan.zip ? 'ui.extract.downloadZip' : 'ui.extract.download'); b.disabled = busy || downloading;
+      b.onclick = () => {
+        const p = X.result.plan;
+        let bytes = X.result.data;
+        if (p.zip) {
+          // M6: výnimka zipStore (meno, veľkosť, pamäť) = hláška kódom, nie nezachytená chyba.
+          try { bytes = A.zipStore(X.result.name, X.result.data, new Date()); } catch (_) {
+            X.dl = errNote({ code: 'zipFailed' }); renderAll(); return;
+          }
+        }
+        download(X, p.filename, bytes);
+      };
+      box.append(t, b);
+      res.appendChild(box);
+      dlBtn.x = b;
+      if (keepFocus) b.focus();
+      const extra = [];
+      // Krok Org M2: na počítači (web) riadok, ktorým režimom bol obrázok vložený.
+      if (PLAN.choice && (X.result.profile === 'full' || X.result.profile === 'mobile')) {
+        extra.push(note('info', X.result.profile === 'full' ? 'msg.extractProfileFull' : 'msg.extractProfileMobile'));
+      }
+      if (X.result.plan.zip) {
+        const ext = A.extensionOf(X.result.name);
+        extra.push(ext ? note('info', 'download.zipInfo', { ext: '.' + ext, filename: X.result.plan.filename })
+          : note('info', 'download.zipInfoNoExt', { filename: X.result.plan.filename }));
+      }
+      if (X.dl) extra.push(X.dl);
+      if (extra.length) { const d = document.createElement('div'); d.className = 'notes'; notes(d, extra); res.appendChild(d); }
+    }
+  }
+
+  function pickExtractImage(file) {
+    X.gen++;
+    Object.assign(X, { imageFile: file, outcome: null, result: null, dl: null });
+    renderExtract();
+  }
+
+  async function doExtract() {
+    if (!canExtract()) return;
+    const gen = ++X.gen, file = X.imageFile, password = $('x-pw').value;
+    X.outcome = null; X.result = null; X.dl = null;
+    const t = curOp = newToken();
+    const order = PLAN.extractOrder;
+    busyStep.x = { profile: order[0], attempt: 1, total: order.length };
+    setBusy(true, 'x');
+    // Pokus k/n (Worker ho hlási pred každým odvodením kľúča); neskorá správa po skončení operácie sa ignoruje.
+    const onProgress = (p) => {
+      if (curOp !== t || !p || !order.includes(p.profile) || !Number.isInteger(p.attempt) || p.attempt < 1 || p.attempt > order.length) return;
+      busyStep.x = { profile: p.profile, attempt: p.attempt, total: order.length };
+      renderProgress();
+    };
+    let outcome, result = null;
+    try {
+      const image = await step(t, file.arrayBuffer().catch((e) => { throw isRangeError(e) ? { code: 'outOfMemory' } : { code: 'unreadableImage' }; }));
+      const r = await op('extract', { image, password, profiles: order.slice() }, timeoutFor(image.byteLength, 0) * order.length, t, onProgress);
+      const name = A.extractOutputName(r.name);
+      result = { name, data: r.data, plan: A.downloadPlan(name, TARGET), profile: r.profile };
+      outcome = note('success', 'msg.extractDone');
+    } catch (e) {
+      // Na mobile sa zlé heslo a obrázok v plnom režime nedajú rozlíšiť (spec 1a).
+      // Krok Org M2a: chyba patrí profilu posledného ohláseného pokusu (busyStep.x).
+      outcome = e && e.code === 'nothingFound' && PLAN.device === 'mobile' ? note('error', 'msg.nothingFoundMobile') : errNote(e, busyStep.x.profile);
+    } finally {
+      $('x-pw').value = '';
+      if (curOp === t) curOp = null;
+    }
+    if (t.cancelled) { outcome = errNote({ code: 'cancelled' }); result = null; }
+    if (gen === X.gen) { X.outcome = outcome; X.result = result; }
+    setBusy(false);
+    focusOutcome('x');
+  }
+
+  /* ------------------------------------------------------------ sťahovanie (spoločné) */
+  // Počas sťahovania je tlačidlo Stiahnuť neaktívne. Ak `save` neodpovie do 120 s, príznak sa uvoľní (M5); neskorý
+  // výsledok sa zobrazí iba ak sa medzitým nezačalo iné sťahovanie (dlSeq) a vstup sa nezmenil (gen).
+  let downloading = false, dlSeq = 0;
+  const renderAll = () => { renderEmbed(); renderExtract(); };
+  async function download(st, filename, bytes) {
+    if (downloading) return;
+    downloading = true;
+    const my = ++dlSeq, gen = st.gen;
+    st.dl = note('info', 'download.preparing'); renderAll();
+    const onSlow = () => {
+      if (my !== dlSeq) return;
+      downloading = false;
+      if (gen === st.gen) st.dl = note('notice', 'download.slow');
+      renderAll();
+    };
+    let res;
+    try { res = await offerDownload(filename, bytes, onSlow); } catch (_) { res = dlNote('error', 'unavailable'); }
+    if (my !== dlSeq) return;
+    downloading = false;
+    if (gen === st.gen) st.dl = res;
+    renderAll();
+  }
+
+  /* ------------------------------------------------------------ výber súborov: tlačidlo, input, presunutie */
+  function wireSlot(slotId, btnId, inputId, onPick) {
+    const slot = $(slotId), input = $(inputId);
+    $(btnId).onclick = () => { if (!busy) input.click(); };
+    input.onchange = () => { const f = input.files && input.files[0]; input.value = ''; if (f && !busy) onPick(f, false); };
+    let depth = 0;
+    slot.addEventListener('dragenter', (ev) => { ev.preventDefault(); if (!busy) { depth++; slot.classList.add('drag'); } });
+    slot.addEventListener('dragover', (ev) => { ev.preventDefault(); if (ev.dataTransfer) ev.dataTransfer.dropEffect = busy ? 'none' : 'copy'; });
+    slot.addEventListener('dragleave', () => { if (--depth <= 0) { depth = 0; slot.classList.remove('drag'); } });
+    slot.addEventListener('drop', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      depth = 0; slot.classList.remove('drag');
+      if (busy || !ev.dataTransfer) return;
+      const files = ev.dataTransfer.files;
+      if (!files || files.length !== 1) return;   // presne jeden súbor (ako Mac)
+      const item = ev.dataTransfer.items && ev.dataTransfer.items[0];
+      const entry = item && typeof item.webkitGetAsEntry === 'function' ? item.webkitGetAsEntry() : null;
+      onPick(files[0], !!(entry && entry.isDirectory));
+    });
+  }
+  // Pustený súbor mimo políčok nesmie otvoriť stránku so súborom namiesto aplikácie.
+  window.addEventListener('dragover', (ev) => ev.preventDefault());
+  window.addEventListener('drop', (ev) => ev.preventDefault());
+
+  wireSlot('e-img-slot', 'e-img-btn', 'e-img-input', (f, isDir) => pickEmbedImage(f, isDir));
+  wireSlot('e-file-slot', 'e-file-btn', 'e-file-input', (f, isDir) => pickEmbedFile(f, isDir));
+  wireSlot('x-img-slot', 'x-img-btn', 'x-img-input', (f) => pickExtractImage(f));
+
+  for (const id of ['e-pw1', 'e-pw2']) $(id).addEventListener('input', renderEmbed);
+  $('e-pw2').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doEmbed(); } });
+  $('e-pw1').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); $('e-pw2').focus(); } });
+  $('x-pw').addEventListener('input', renderExtract);
+  $('x-pw').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doExtract(); } });
+  $('e-go').onclick = doEmbed;
+  $('x-go').onclick = doExtract;
+  $('e-cancel').onclick = cancelRunning;
+  $('x-cancel').onclick = cancelRunning;
+
+  /* ------------------------------------------------------------ režimy (pri prepnutí sa stav druhého režimu zahodí) */
+  function setMode(mode, focus) {
+    if (busy || E.inspecting) return;   // M9: ani počas načítania obrázka
+    const embed = mode === 'embed';
+    $('tab-embed').setAttribute('aria-selected', String(embed));
+    $('tab-extract').setAttribute('aria-selected', String(!embed));
+    $('tab-embed').tabIndex = embed ? 0 : -1;
+    $('tab-extract').tabIndex = embed ? -1 : 0;
+    $('panel-embed').hidden = !embed;
+    $('panel-extract').hidden = embed;
+    if (embed) resetExtract(); else resetEmbed();
+    if (focus) $(embed ? 'tab-embed' : 'tab-extract').focus();
+  }
+  $('tab-embed').onclick = () => { if ($('tab-embed').getAttribute('aria-selected') !== 'true') setMode('embed'); };
+  $('tab-extract').onclick = () => { if ($('tab-extract').getAttribute('aria-selected') !== 'true') setMode('extract'); };
+  $('tab-embed').parentElement.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'ArrowLeft' && ev.key !== 'ArrowRight' && ev.key !== 'Home' && ev.key !== 'End') return;
+    ev.preventDefault();
+    const toEmbed = ev.key === 'Home' || (ev.key !== 'End' && $('tab-embed').getAttribute('aria-selected') !== 'true');
+    setMode(toEmbed ? 'embed' : 'extract', true);
+  });
+
+  /* ------------------------------------------------------------ jazyk: texty na mieste, prepínač (iba web) */
+  /** Prepíše všetky texty na stránke v jazyku `lang`. Stav (súbory, heslá, výsledok, bežiaci výpočet) sa nemení. */
+  function applyLang(lang) {
+    LANG = lang;
+    A.setStrings(DICTS[lang], DIRS[lang]);
+    if (WEB) { document.documentElement.lang = lang; document.documentElement.dir = DIRS[lang]; }
+    // data-version (značka zostavy webu) dosadí premennú {version}.
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = A.t(el.getAttribute('data-i18n'), { version: el.getAttribute('data-version') });
+    for (const el of document.querySelectorAll('[data-i18n-aria-label]')) el.setAttribute('aria-label', A.t(el.getAttribute('data-i18n-aria-label')));
+    for (const l of LANG_LIST) { const b = $('lang-' + l.code); if (b) b.setAttribute('aria-pressed', String(l.code === lang)); }
+    renderModeWarn(); renderDeviceWarn(); renderProgress(); renderEmbed(); renderExtract();
+  }
+  function switchLang(lang) {
+    if (!WEB || !Object.hasOwn(DICTS, lang) || lang === LANG) return;
+    applyLang(lang);
+    // Voľba sa pamätá iba v adrese; ak to prehliadač odmietne (napr. file://), ticho pokračuj.
+    try { window.history.replaceState(window.history.state, '', A.withLang(window.location.href, lang)); } catch (_) { /* nič */ }
+  }
+  if (WEB) for (const l of LANG_LIST) { const b = $('lang-' + l.code); if (b) b.onclick = () => switchLang(l.code); }
+
+  applyLang(LANG);
+  // Skript naštartoval: záložná veta (02 MINOR 1) sa skryje.
+  { const fb = $('boot-fallback'); if (fb) { fb.hidden = true; fb.textContent = ''; } }
+  $('e-cancel').hidden = true; $('x-cancel').hidden = true;
+  getRunner().catch((e) => {
+    modeWarn = { kind: 'error', err: e };
+    renderModeWarn();
+  });
+})();
+</script>
+</body>
+</html>

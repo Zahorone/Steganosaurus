@@ -1,0 +1,14 @@
+# fail2ban jail pre web steganosaurus.org (krok 06, topológia B: edge počúva na hostiteľovi, ban v INPUT pre IPv4 aj IPv6).
+# Inštaluje vlastník: /etc/fail2ban/jail.d/steganosaurus-edge.local (spolu s filter.d/steganosaurus-edge.conf).
+# 20 riadkov 4xx za 10 minút → ban na 1 hodinu na portoch 80 a 443 (ssh sa ním nezatvorí).
+# banaction sa zámerne NEnastavuje: dedí [DEFAULT] ako jail sshd (rovnaký mechanizmus – ufw/nftables podľa servera);
+# overenie: sudo fail2ban-client get sshd actions  ==  sudo fail2ban-client get steganosaurus-edge actions
+[steganosaurus-edge]
+enabled  = true
+filter   = steganosaurus-edge
+logpath  = /opt/steganosaurus/edge-logs/access.log
+backend  = auto
+port     = http,https
+maxretry = 20
+findtime = 10m
+bantime  = 1h

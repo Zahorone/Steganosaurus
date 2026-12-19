@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steganosaurus – test v prehliadači</title>
+<meta name="claude:search" content="Testovacia stránka webovej verzie Steganosaura (brána G1, krok 09d2). Overí v prehliadači Argon2id vo WebAssembly vrátane produkčných 2 GiB, formát SG1 bit-presne podľa vektora, čítanie PNG/BMP bez canvasu a celý tok vloženia a výberu súboru z obrázka. Kontroluje aj čítanie PNG vytvoreného Mac aplikáciou a vytvorí PNG na ručné overenie na Macu.">
+<style>
+  :root { color-scheme: light dark; --ok: #1a7f37; --bad: #c62828; --warn: #9a6700; --line: #8884; --bg: #fff; --fg: #1b1b1b; }
+  @media (prefers-color-scheme: dark) { :root { --ok: #4ac26b; --bad: #ff6b6b; --warn: #d4a72c; --bg: #161616; --fg: #e8e8e8; } }
+  body { font: 15px/1.5 -apple-system, system-ui, sans-serif; max-width: 920px; margin: 2rem auto; padding: 0 16px; background: var(--bg); color: var(--fg); }
+  h1 { font-size: 1.4rem; margin-bottom: .2rem; }
+  h2 { font-size: 1.15rem; margin: 1.8rem 0 .3rem; }
+  .sub { opacity: .75; margin-top: 0; }
+  button { font: inherit; padding: .45rem 1rem; margin: .3rem .5rem .3rem 0; border-radius: 6px; cursor: pointer; }
+  button:disabled { cursor: progress; opacity: .6; }
+  .tw { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; margin: .6rem 0 1rem; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.res { font-weight: 600; white-space: nowrap; }
+  td.t { white-space: nowrap; }
+  .PASS { color: var(--ok); } .FAIL { color: var(--bad); } .RUN, .WARN { color: var(--warn); } .NONE { opacity: .5; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85em; word-break: break-all; }
+  .warn { border-left: 4px solid var(--warn); padding: .4rem .8rem; background: #f5d0001a; }
+  .err { border-left: 4px solid var(--bad); padding: .4rem .8rem; background: #c628281a; }
+  .sum { border: 1px solid var(--line); border-radius: 8px; padding: .6rem .9rem; font-weight: 600; }
+  .hidden { display: none; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: .2rem 1rem; }
+  dt { opacity: .75; }
+  dd { margin: 0; min-width: 0; }
+  textarea { width: 100%; box-sizing: border-box; height: 7rem; font-family: ui-monospace, Menlo, monospace; font-size: .75em; }
+</style>
+</head>
+<body>
+<h1>Steganosaurus – test v prehliadači</h1>
+<p class="sub">Brána G1 / krok 09d2: Argon2id (WASM), SG1, PNG/BMP a celý tok vloženia a výberu s aktuálnymi moduly
+<code>kdf.js</code>, <code>image.js</code>, <code>sg1.js</code>, <code>steg.js</code>. Stránka nerobí žiadne sieťové požiadavky;
+heslá na stránke sú pevné testovacie, nie tajné.</p>
+
+<dl>
+  <dt>Prehliadač</dt><dd class="mono" id="ua"></dd>
+  <dt>Režim výpočtu</dt><dd id="mode">zisťujem…</dd>
+  <dt>argon2.wasm</dt><dd class="mono" id="wasm"></dd>
+</dl>
+<p id="mode-warn" class="warn hidden"></p>
+
+<p><button id="btn-all">Spustiť A–E (všetko, 4× Argon2id 2 GiB)</button></p>
+<p id="summary" class="sum">A–E: zatiaľ nespustené.</p>
+<p id="prod-err" class="err hidden"></p>
+
+<h2>A. Prostredie</h2>
+<p>Kde bežia výpočty (Worker alebo hlavné vlákno), SHA-256 vloženého WASM a dostupnosť API, ktoré moduly potrebujú.</p>
+<button id="btn-A">Spustiť A</button>
+<div class="tw"><table><thead><tr><th>Test</th><th>Výsledok</th><th>Čas</th><th>Detail</th></tr></thead><tbody id="rows-A"></tbody></table></div>
+
+<h2>B. KDF (Argon2id)</h2>
+<p>Rýchle vektory a, b, b2 (natívny CArgon2); c = produkčný master SG1 (m = 2 GiB, t = 1, p = 4), potrebuje ~2 GiB voľnej pamäte.</p>
+<button id="btn-B">Spustiť B rýchle (a, b, b2)</button><button id="btn-Bc">Spustiť B c (2 GiB)</button>
+<div class="tw"><table><thead><tr><th>Test</th><th>Výsledok</th><th>Čas</th><th>Detail</th></tr></thead><tbody id="rows-B"></tbody></table></div>
+
+<h2>C. SG1 a obrázky (rýchle, m = 256 KiB)</h2>
+<p>Vektor <code>sg1-vector-1</code> bit-presne, fixtúry PNG/BMP jadra (SHA-256 RGBA = súbory <code>.expected</code>), <code>encodePNG</code> → <code>loadImage</code>.</p>
+<button id="btn-C">Spustiť C</button>
+<div class="tw"><table><thead><tr><th>Test</th><th>Výsledok</th><th>Čas</th><th>Detail</th></tr></thead><tbody id="rows-C"></tbody></table></div>
+
+<h2>D. Celý tok (produkcia)</h2>
+<p><code>steg.embed</code> vstavaného súboru so slovenským menom → PNG → <code>steg.extract</code> (2× Argon2id 2 GiB);
+D3 overí, že povinné overenie po vložení zachytí zmenený bajt výstupu (rýchly Argon2id).</p>
+<button id="btn-D">Spustiť D</button>
+<div class="tw"><table><thead><tr><th>Test</th><th>Výsledok</th><th>Čas</th><th>Detail</th></tr></thead><tbody id="rows-D"></tbody></table></div>
+
+<h2>E. Mac → web</h2>
+<p>PNG vytvorené Mac jadrom (pomocník <code>sgmac</code>, verejné API SteganosaurusCore, produkčný Argon2id) → <code>steg.extract</code> v prehliadači.</p>
+<button id="btn-E">Spustiť E</button>
+<div class="tw"><table><thead><tr><th>Test</th><th>Výsledok</th><th>Čas</th><th>Detail</th></tr></thead><tbody id="rows-E"></tbody></table></div>
+
+<h2>F. Web → Mac (voliteľné, nie podmienka PASS)</h2>
+<p>Vytvorí PNG (Argon2id 2 GiB) a ukáže jeho SHA-256 a base64. Sťahovanie je v artefakte blokované – base64 skopírujte
+a na Macu v Termináli: <code>pbpaste | base64 -D &gt; ~/Desktop/web-09d2.png</code>, potom <code>shasum -a 256 ~/Desktop/web-09d2.png</code>
+a v aplikácii Steganosaurus „Overiť a vybrať“ s heslom nižšie.</p>
+<button id="btn-F">Vytvoriť PNG pre Mac</button>
+<div class="tw"><table><thead><tr><th>Test</th><th>Výsledok</th><th>Čas</th><th>Detail</th></tr></thead><tbody id="rows-F"></tbody></table></div>
+<div id="f-out" class="hidden">
+  <dl>
+    <dt>PNG</dt><dd class="mono" id="f-png"></dd>
+    <dt>SHA-256 PNG</dt><dd class="mono" id="f-sha"></dd>
+    <dt>Heslo (netajné)</dt><dd class="mono" id="f-pw"></dd>
+    <dt>Očakávané meno</dt><dd class="mono" id="f-name"></dd>
+    <dt>Očakávané dáta</dt><dd class="mono" id="f-data"></dd>
+  </dl>
+  <p><button id="btn-f-sel">Označiť base64</button><button id="btn-f-copy">Kopírovať base64</button> <span id="f-copy-res"></span></p>
+  <textarea id="f-b64" readonly spellcheck="false"></textarea>
+</div>
+
+<!-- Rozhranie KDF (src/kdf.js), klasický skript. Text sa používa aj ako zdroj Web Workera. -->
+<script id="kdf-src">
+//@@KDF_JS@@
+</script>
+
+<!-- ES moduly src/image.js, src/sg1.js, src/steg.js – text bez zmeny (nespúšťa sa priamo; pozri loader-src). -->
+<script id="mod-image" type="text/plain">
+//@@IMAGE_JS@@
+</script>
+<script id="mod-sg1" type="text/plain">
+//@@SG1_JS@@
+</script>
+<script id="mod-steg" type="text/plain">
+//@@STEG_JS@@
+</script>
+
+<!-- Loader (bez DOM): text troch ES modulov → jeden klasický skript, ktorý nastaví globalThis.SGModules.
+     Podporuje iba tvary importu/exportu, ktoré moduly používajú; čokoľvek iné = chyba (nič sa nespustí). -->
+<script id="loader-src">
+(function (global) {
+  'use strict';
+  const ORDER = ['image', 'sg1', 'steg'];
+  const ID = '[A-Za-z_$][\\w$]*';
+  const RE_IMPORT_NS = new RegExp('^import \\* as (' + ID + ") from '\\./([a-z0-9]+)\\.js';\\s*$");
+  const RE_IMPORT_NAMED = new RegExp("^import \\{([^}]*)\\} from '\\./([a-z0-9]+)\\.js';\\s*$");
+  const RE_REEXPORT = new RegExp("^export \\{([^}]*)\\} from '\\./([a-z0-9]+)\\.js';\\s*$");
+  const RE_DECL = new RegExp('^export (?:const|let|class|function|async function) (' + ID + ')(?![\\w$])');
+  const RE_IDENT = new RegExp('^' + ID + '$');
+  const RE_OTHER = /^\s*(import|export)\b|\bimport\s*\(|\bimport\.meta\b/;
+
+  function names(list, where) {
+    return list.split(',').map((s) => s.trim()).filter((s) => s.length).map((n) => {
+      if (!RE_IDENT.test(n)) throw new Error(where + ': nepodporovaný import/export „' + n + '“');
+      return n;
+    });
+  }
+
+  /** Jeden modul → text funkcie, ktorá vráti zmrazený menný priestor. Riadky sa zachovajú (rovnaké čísla riadkov). */
+  function transform(name, src, known) {
+    const exported = [], reexported = [];
+    const dep = (d, where) => {
+      if (known.indexOf(d) < 0) throw new Error(where + ': import modulu „' + d + '“, ktorý nie je načítaný pred ním');
+      return '__mods[' + JSON.stringify(d) + ']';
+    };
+    const lines = src.split('\n').map((line, i) => {
+      const where = name + '.js:' + (i + 1);
+      let m;
+      if ((m = RE_IMPORT_NS.exec(line))) return 'const ' + m[1] + ' = ' + dep(m[2], where) + ';';
+      if ((m = RE_IMPORT_NAMED.exec(line))) {
+        const ns = names(m[1], where);
+        return 'const { ' + ns.join(', ') + ' } = __need(' + dep(m[2], where) + ', ' + JSON.stringify(ns) + ', ' + JSON.stringify(where) + ');';
+      }
+      if ((m = RE_REEXPORT.exec(line))) {
+        const d = dep(m[2], where);
+        for (const n of names(m[1], where)) reexported.push([n, d, where]);
+        return '';
+      }
+      if ((m = RE_DECL.exec(line))) { exported.push(m[1]); return line.slice('export '.length); }
+      if (RE_OTHER.test(line)) throw new Error(where + ': nepodporovaný import/export');
+      return line;
+    });
+    const all = exported.concat(reexported.map((r) => r[0]));
+    if (new Set(all).size !== all.length) throw new Error(name + '.js: duplicitný export');
+    const ns = exported.map((n) => JSON.stringify(n) + ': ' + n)
+      .concat(reexported.map(([n, d, w]) => JSON.stringify(n) + ': __need(' + d + ', ' + JSON.stringify([n]) + ', ' + JSON.stringify(w) + ')[' + JSON.stringify(n) + ']'));
+    return '__mods[' + JSON.stringify(name) + '] = (function (__mods, __need) {\n\'use strict\';\n' + lines.join('\n') +
+      '\nreturn Object.freeze(Object.assign(Object.create(null), {' + ns.join(', ') + '}));\n})(__mods, __need);\n';
+  }
+
+  /** texts = {image, sg1, steg} (text modulov) → text klasického skriptu. */
+  function bundle(texts) {
+    const parts = [];
+    ORDER.forEach((name, i) => {
+      if (typeof texts[name] !== 'string' || !texts[name].length) throw new Error('chýba modul ' + name);
+      parts.push(transform(name, texts[name], ORDER.slice(0, i)));
+    });
+    return '(function (global) {\n\'use strict\';\nconst __mods = Object.create(null);\n' +
+      'const __need = (mod, list, where) => { for (const n of list) if (!(n in mod)) throw new Error(where + \': modul neexportuje \' + n); return mod; };\n' +
+      parts.join('') + 'global.SGModules = Object.freeze(__mods);\n})(typeof globalThis !== \'undefined\' ? globalThis : self);\n';
+  }
+
+  global.SGLoader = Object.freeze({ ORDER, transform, bundle });
+})(typeof globalThis !== 'undefined' ? globalThis : self);
+</script>
+
+<!-- Dáta stránky: WASM (base64), referenčné hodnoty KDF (tests/expected.json), fixtúry (tests/page-fixtures.json). -->
+<script id="page-data">
+//@@PAGE_DATA@@
+</script>
+
+<!-- Testy A–F bez DOM: bežia vo Workeri, v hlavnom vlákne (záloha) aj v Node (tests/page.test.mjs). -->
+<script id="tests-src">
+(function (global) {
+  'use strict';
+  const PAGE = global.SG_PAGE;
+  const TEST_PASSWORD = 'steganosaurus-09d2-test-heslo';                // pevné, netajné
+  const FAST256 = Object.freeze({ m: 256, t: 1, p: 1 });
+  const D_NAME = 'Tajná správa – ďateľ, čučoriedky, ľúbezné ô.txt';
+  const D_TEXT = 'Steganosaurus 09d2 – celý tok v prehliadači.\nPríliš žluťoučký kôň úpěl ďábelské ódy. Ďateľ, čučoriedky, ľúbezné ô.\n';
+  const F_NAME = 'Z webu – ďateľ, čučoriedky, ľúbezné ô.txt';
+  const F_TEXT = 'Steganosaurus 09d2 – súbor vložený v prehliadači (web → Mac).\nĽubovňa, päť ťáv, žltý kôň.\n';
+
+  const hex = (u) => Array.from(u, (b) => b.toString(16).padStart(2, '0')).join('');
+  const unhex = (s) => { const u = new Uint8Array(s.length / 2); for (let i = 0; i < u.length; i++) u[i] = parseInt(s.substr(2 * i, 2), 16); return u; };
+  const utf8 = (s) => new TextEncoder().encode(s);
+  function b64dec(s) { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+  function b64enc(u) { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+  const sameBytes = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+  const sha256a = async (u) => hex(new Uint8Array(await crypto.subtle.digest('SHA-256', u)));
+
+  /* SHA-256 synchrónne (TestRNG potrebuje synchrónne random.bytes). Node test ho porovná s node:crypto. */
+  const K256 = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]);
+  const ror = (x, n) => (x >>> n) | (x << (32 - n));
+  function sha256(msg) {
+    const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
+    const l = msg.length, buf = new Uint8Array(((l + 9 + 63) >>> 6) << 6);
+    buf.set(msg); buf[l] = 0x80;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(buf.length - 8, Math.floor(l / 0x20000000)); dv.setUint32(buf.length - 4, (l * 8) >>> 0);
+    const W = new Uint32Array(64);
+    for (let off = 0; off < buf.length; off += 64) {
+      for (let i = 0; i < 16; i++) W[i] = dv.getUint32(off + 4 * i);
+      for (let i = 16; i < 64; i++) {
+        const a = W[i - 15], b = W[i - 2];
+        W[i] = W[i - 16] + (ror(a, 7) ^ ror(a, 18) ^ (a >>> 3)) + W[i - 7] + (ror(b, 17) ^ ror(b, 19) ^ (b >>> 10));
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + W[i]) | 0;
+        const t2 = ((ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    }
+    const out = new Uint8Array(32), odv = new DataView(out.buffer);
+    for (let i = 0; i < 8; i++) odv.setUint32(4 * i, H[i]);
+    return out;
+  }
+
+  /** TestRNG z Tests/Reference/sg1_ref.py: prúd SHA-256("Steganosaurus SG1 test rng" ‖ seed ‖ UInt64 BE(c)). */
+  class TestRNG {
+    constructor(seed) { this.seed = seed; this.c = 0; this.buf = new Uint8Array(0); this.log = []; }
+    bytes(n) {
+      const prefix = utf8('Steganosaurus SG1 test rng');
+      while (this.buf.length < n) {
+        const blk = new Uint8Array(prefix.length + this.seed.length + 8);
+        blk.set(prefix); blk.set(this.seed, prefix.length);
+        new DataView(blk.buffer).setUint32(blk.length - 4, this.c >>> 0);
+        new DataView(blk.buffer).setUint32(blk.length - 8, Math.floor(this.c / 0x100000000));
+        const d = sha256(blk), nb = new Uint8Array(this.buf.length + 32);
+        nb.set(this.buf); nb.set(d, this.buf.length); this.buf = nb; this.c++;
+      }
+      const out = this.buf.slice(0, n);
+      this.buf = this.buf.slice(n);
+      this.log.push(out.slice());
+      return out;
+    }
+  }
+
+  /** Deterministický obrázok (šum zo SHA-256 reťazca); alpha(x, y) voliteľne. */
+  function raster(width, height, seed, alpha) {
+    const px = new Uint8Array(width * height * 4);
+    let state = sha256(utf8('obal 09d2 ' + seed)), k = 0;
+    for (let i = 0; i < width * height; i++) {
+      for (let c = 0; c < 3; c++) {
+        if (k === 32) { state = sha256(state); k = 0; }
+        px[i * 4 + c] = state[k++];
+      }
+      px[i * 4 + 3] = alpha ? alpha(i % width, Math.floor(i / width)) : 255;
+    }
+    return { width, height, rgba: px };
+  }
+
+  /** Zber kontrol jedného testu: FAIL, ak ktorákoľvek neprejde. */
+  class Checks {
+    constructor() { this.fails = []; this.notes = []; }
+    ok(label, cond, detail) { if (!cond) this.fails.push(label + (detail ? ' (' + detail + ')' : '')); return !!cond; }
+    eq(label, got, exp) { return this.ok(label, got === exp, 'dostal ' + got + ', očakávané ' + exp); }
+    note(s) { this.notes.push(s); }
+    result(extra) {
+      return Object.assign({ status: this.fails.length ? 'FAIL' : 'PASS',
+        detail: (this.fails.length ? 'ZLYHALO: ' + this.fails.join('; ') + (this.notes.length ? ' | ' : '') : '') + this.notes.join('; ') }, extra || {});
+    }
+  }
+
+  async function rejectsCode(promise, code) {
+    try { await promise; return 'prešlo bez chyby'; } catch (e) { return e && e.code === code ? null : ((e && (e.name + ' ' + e.code + ': ' + e.message)) || String(e)); }
+  }
+
+  const M = () => { if (!global.SGModules) throw new Error('moduly nie sú načítané'); return global.SGModules; };
+  const KDF = () => global.SteganosaurusKDF;
+  const state = {};   // medzivýsledky D (D1 → D2)
+
+  let initDone = null;
+  function init() {
+    if (!initDone) {
+      initDone = (async () => {
+        if (!global.SteganosaurusKDF) throw new Error('kdf.js nie je načítaný');
+        await KDF().init(b64dec(PAGE.wasmBase64));
+      })();
+      initDone.catch(() => { initDone = null; });
+    }
+    return initDone;
+  }
+
+  /* ------------------------------------------------------------------ A. Prostredie */
+  const TESTS = [];
+  const def = (id, sec, name, run, opts) => TESTS.push(Object.assign({ id, sec, name, run, prod: false }, opts || {}));
+
+  def('A0', 'A', 'Režim výpočtu', async (ctx) => ({
+    status: ctx.mode === 'worker' ? 'PASS' : 'WARN',
+    detail: ctx.mode === 'worker' ? 'Web Worker z blob: (stránka počas výpočtu nezamrzne)'
+      : ctx.mode === 'main' ? 'hlavné vlákno (záložný režim – Worker sa nedal spustiť)' : String(ctx.mode),
+  }), { info: true });
+  def('A1', 'A', 'SHA-256 vloženého argon2.wasm', async () => {
+    const c = new Checks();
+    const h = await sha256a(b64dec(PAGE.wasmBase64));
+    c.eq('SHA-256 = build/argon2.wasm', h, PAGE.wasmSha256);
+    c.note(b64dec(PAGE.wasmBase64).length + ' B, ' + h);
+    return c.result();
+  });
+  def('A2', 'A', 'crypto.subtle (SHA-256, HMAC, HKDF s prázdnou soľou, AES-GCM) a getRandomValues', async () => {
+    const c = new Checks(), S = global.crypto && global.crypto.subtle;
+    if (!c.ok('crypto.subtle existuje', !!S)) return c.result();
+    c.eq('SHA-256("abc")', await sha256a(utf8('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    const hk = await S.importKey('raw', new Uint8Array(32).fill(7), 'HKDF', false, ['deriveBits']);
+    const bits = new Uint8Array(await S.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8('09d2') }, hk, 256));
+    c.eq('HKDF prázdna soľ = HMAC výpočet', hex(bits), await (async () => {
+      const prkKey = await S.importKey('raw', new Uint8Array(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const prk = new Uint8Array(await S.sign('HMAC', prkKey, new Uint8Array(32).fill(7)));
+      const k2 = await S.importKey('raw', prk, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+      const t = new Uint8Array(5); t.set(utf8('09d2')); t[4] = 1;
+      return hex(new Uint8Array(await S.sign('HMAC', k2, t)));
+    })());
+    const ak = await S.importKey('raw', new Uint8Array(32), 'AES-GCM', false, ['encrypt', 'decrypt']);
+    const ct = new Uint8Array(await S.encrypt({ name: 'AES-GCM', iv: new Uint8Array(12) }, ak, new Uint8Array(0)));
+    c.eq('AES-256-GCM tag (nulový kľúč a nonce)', hex(ct), '530f8afbc74536b9a963b4f1c4cb738b');
+    const r = new Uint8Array(32); global.crypto.getRandomValues(r);
+    c.ok('getRandomValues', r.some((b) => b !== 0));
+    c.note('SHA-256, HMAC, HKDF, AES-GCM, getRandomValues OK');
+    return c.result();
+  });
+  def('A3', 'A', 'CompressionStream (deflate)', async () => {
+    const c = new Checks();
+    if (!c.ok('CompressionStream existuje', typeof global.CompressionStream === 'function')) return c.result();
+    const out = new Uint8Array(await new Response(new Blob([utf8('Steganosaurus '.repeat(50))]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+    c.ok('zlib hlavička', out[0] === 0x78 && out.length < 100, out.length + ' B');
+    c.note('deflate ' + out.length + ' B');
+    return c.result();
+  });
+  def('A4', 'A', 'DecompressionStream (inflate)', async () => {
+    const c = new Checks();
+    if (!c.ok('DecompressionStream existuje', typeof global.DecompressionStream === 'function')) return c.result();
+    const z = unhex('789c0b2e494d4fcccb2f4e2c2d2a2d5608269a07007f461651');
+    let back = null;
+    try { back = new TextDecoder().decode(await new Response(new Blob([z]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()); } catch (e) { c.ok('inflate', false, e && e.message); }
+    if (back !== null) c.eq('inflate', back, 'Steganosaurus '.repeat(4));
+    c.note('inflate OK');
+    return c.result();
+  });
+  def('A5', 'A', 'Intl.Segmenter (grafémy)', async () => {
+    const c = new Checks();
+    if (!c.ok('Intl.Segmenter existuje', !!(global.Intl && Intl.Segmenter))) return c.result();
+    const segs = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment('ô\u0301👍🏽🇸🇰a'), (s) => s.segment);
+    c.eq('počet grafém', segs.length, 4);
+    c.note('grafémy ' + segs.length);
+    return c.result();
+  });
+
+  /* ------------------------------------------------------------------ B. KDF */
+  async function kdfJob(v, password) {
+    const pwd = password !== undefined ? password : (v.password !== undefined ? v.password : unhex(v.pwd_hex));
+    const out = await KDF().argon2id(pwd, unhex(v.salt_hex), { m: v.m, t: v.t, p: v.p }, v.out_len,
+      v.secret_hex ? unhex(v.secret_hex) : undefined, v.ad_hex ? unhex(v.ad_hex) : undefined);
+    const h = hex(out); out.fill(0);
+    const c = new Checks();
+    c.eq('výstup', h, v.expected);
+    if (!c.fails.length) c.note(h);
+    return c.result();
+  }
+  def('Ba', 'B', 'a) RFC 9106 Argon2id (secret, ad)', () => kdfJob(PAGE.expected.a_rfc9106));
+  def('Bb', 'B', 'b) master SG1 sg1-vector-1 (m=256, t=2, p=2)', () => kdfJob(PAGE.expected.b_sg1_vector_1));
+  def('Bb2', 'B', 'b2) to isté heslo v tvare NFD → rovnaký master', async () => {
+    const v = PAGE.expected.b_sg1_vector_1, nfd = v.password.normalize('NFD');
+    if (nfd === v.password) return { status: 'FAIL', detail: 'heslo nemá NFD tvar odlišný od NFC' };
+    return kdfJob(v, nfd);
+  });
+  def('Bc', 'B', 'c) produkčný master (2 GiB, t=1, p=4)', () => kdfJob(PAGE.expected.c_production), { prod: true });
+
+  /* ------------------------------------------------------------------ C. SG1 a obrázky */
+  def('C1', 'C', 'sg1-vector-1: vloženie bit-presne + medzihodnoty', async () => {
+    const { sg1: SG1 } = M(), V = PAGE.fixtures.sg1Vector, T = SG1._test, c = new Checks();
+    const cover = b64dec(V.coverB64), stego = b64dec(V.stegoB64);
+    c.eq('SHA cover', await sha256a(cover), V.cover_sha256);
+    c.eq('SHA stego', await sha256a(stego), V.stego_sha256);
+    c.eq('očistené meno', SG1.sanitizeFileName(V.raw_name), V.name);
+    const rng = new TestRNG(unhex(V.rng_seed)), coverCopy = cover.slice();
+    const out = await T.embed({ rgba: cover, width: V.width, height: V.height, data: unhex(V.data_hex), name: V.name,
+                                password: V.password, kdf: V.kdf, random: rng });
+    c.ok('vstup sa nezmenil', sameBytes(cover, coverCopy));
+    c.ok('RGBA = stego.rgba bajt po bajte', sameBytes(out.rgba, stego));
+    let changed = 0; for (let i = 0; i < cover.length; i++) if (cover[i] !== out.rgba[i]) changed++;
+    c.eq('zmenené bajty', changed, V.changed_bytes);
+    c.eq('soľ', hex(out.salt), V.salt);
+    c.eq('náhoda[0] = soľ', hex(rng.log[0]), V.salt);
+    c.eq('náhoda[1] = nonce', hex(rng.log[1]), V.nonce);
+    const master = await KDF().master(V.password, unhex(V.salt), V.kdf);
+    c.eq('master', hex(master), V.master);
+    const kb = await T.deriveKeyBytes(master);
+    c.eq('enc_key', hex(kb.encKey), V.enc_key);
+    c.eq('perm_seed', hex(kb.permSeed), V.perm_seed);
+    c.eq('len_mask', kb.lenMask, V.len_mask);
+    c.eq('public_seed', hex(await T.publicSeed(V.width, V.height)), V.public_seed);
+    const back = await SG1.extractWithKeys({ rgba: out.rgba, width: V.width, height: V.height, keys: out.keys });
+    c.eq('meno (overenie kľúčmi)', back.name, V.name);
+    c.eq('dáta (overenie kľúčmi)', hex(back.data), V.data_hex);
+    SG1.wipeKeys(out.keys);
+    c.note('stego ' + V.stego_sha256.slice(0, 16) + '…, ' + changed + ' zmenených bajtov, master ' + V.master.slice(0, 16) + '…');
+    return c.result();
+  });
+  def('C2', 'C', 'sg1-vector-1: výber (aj heslo v NFD), zlé heslo = nothingFound', async () => {
+    const { sg1: SG1 } = M(), V = PAGE.fixtures.sg1Vector, c = new Checks();
+    const stego = b64dec(V.stegoB64), o = { rgba: stego, width: V.width, height: V.height, kdf: V.kdf };
+    const r = await SG1._test.extract(Object.assign({ password: V.password }, o));
+    c.eq('meno', r.name, V.name); c.eq('dáta', hex(r.data), V.data_hex);
+    const r2 = await SG1._test.extract(Object.assign({ password: V.password.normalize('NFD') }, o));
+    c.eq('dáta (NFD)', hex(r2.data), V.data_hex);
+    const bad = await rejectsCode(SG1._test.extract(Object.assign({ password: V.password + 'x' }, o)), 'nothingFound');
+    c.ok('zlé heslo → nothingFound', bad === null, bad);
+    c.note('„' + r.name + '“, ' + r.data.length + ' B');
+    return c.result();
+  });
+  for (const fx of PAGE.fixtures.images) {
+    def('C3-' + fx.name, 'C', 'fixtúra ' + fx.name + ': RGBA = .expected', async () => {
+      const { image: I } = M(), c = new Checks();
+      const img = await I.loadImage(b64dec(fx.b64));
+      c.eq('dĺžka RGBA', img.rgba.length, fx.rgbaBytes);
+      const h = await sha256a(img.rgba);
+      c.eq('SHA-256 RGBA', h, fx.rgbaSha256);
+      c.eq('wasReduced', img.flags.wasReduced, fx.wasReduced);
+      c.note(img.width + '×' + img.height + ', ' + h.slice(0, 16) + '…');
+      return c.result();
+    });
+  }
+  def('C4', 'C', 'encodePNG → loadImage round-trip (RGB aj RGBA)', async () => {
+    const { image: I } = M(), c = new Checks();
+    const cases = [['RGB', raster(37, 23, 'c4-rgb'), 2], ['RGBA', raster(41, 19, 'c4-rgba', (x, y) => (x < 3 ? 0 : y < 4 ? (x * 13 + y) & 255 : 255)), 6]];
+    for (const [what, r, colorType] of cases) {
+      const png = await I.encodePNG(r.rgba, r.width, r.height);
+      c.eq(what + ' typ farby', png[25], colorType);
+      const back = await I.loadImage(png);
+      c.ok(what + ' rozmery', back.width === r.width && back.height === r.height);
+      c.ok(what + ' pixely bit-presne', sameBytes(back.rgba, r.rgba));
+      c.note(what + ' ' + r.width + '×' + r.height + ' → ' + png.length + ' B');
+    }
+    return c.result();
+  });
+
+  /* ------------------------------------------------------------------ D. Celý tok */
+  async function dCover() {
+    const { image: I } = M(), r = raster(160, 120, 'd-cover');
+    return I.encodePNG(r.rgba, r.width, r.height);
+  }
+  def('D1', 'D', 'steg.embed (produkcia) → PNG s povinným overením', async () => {
+    const { steg: Steg, image: I } = M(), c = new Checks();
+    state.d = null;
+    const cover = await dCover(), coverCopy = cover.slice(), data = utf8(D_TEXT);
+    const t0 = performance.now();
+    const { png, name } = await Steg.embed({ data, name: D_NAME, image: cover, password: TEST_PASSWORD });
+    const ms = performance.now() - t0;
+    c.ok('vstup sa nezmenil', sameBytes(cover, coverCopy));
+    c.eq('meno (NFC)', name, D_NAME.normalize('NFC'));
+    c.ok('PNG podpis', png[0] === 0x89 && png[1] === 0x50 && png[2] === 0x4e && png[3] === 0x47);
+    c.ok('výstup ≠ obal', !sameBytes(png, cover));
+    const back = await I.loadImage(png);
+    c.ok('rozmery 160×120', back.width === 160 && back.height === 120);
+    state.d = { png, name, dataSha: await sha256a(data), dataLen: data.length };
+    c.note('PNG ' + png.length + ' B, SHA ' + (await sha256a(png)).slice(0, 16) + '…, embed+overenie ' + (ms / 1000).toFixed(2) + ' s');
+    return c.result();
+  }, { prod: true });
+  def('D2', 'D', 'steg.extract (produkcia) z PNG z D1 → rovnaké meno a SHA', async () => {
+    const { steg: Steg } = M(), c = new Checks();
+    if (!state.d) return { status: 'FAIL', detail: 'D1 neprešlo – nie je čo vybrať' };
+    const r = await Steg.extract(state.d.png, TEST_PASSWORD);
+    c.eq('meno', r.name, state.d.name);
+    c.eq('dĺžka dát', r.data.length, state.d.dataLen);
+    const h = await sha256a(r.data);
+    c.eq('SHA-256 dát', h, state.d.dataSha);
+    c.note('„' + r.name + '“, ' + r.data.length + ' B, SHA ' + h.slice(0, 16) + '…');
+    return c.result();
+  }, { prod: true });
+  def('D3', 'D', 'overenie po vložení zachytí mutáciu bajtu (rýchly Argon2id m=256)', async () => {
+    const { steg: Steg, image: I } = M(), c = new Checks();
+    const cover = await dCover(), data = utf8(D_TEXT);
+    const base = { data, name: D_NAME, image: cover, password: TEST_PASSWORD, kdf: FAST256 };
+    const ok = await Steg._test.embed(Object.assign({ random: new TestRNG(utf8('d3')) }, base));
+    const back = await Steg._test.extract({ bytes: ok.png, password: TEST_PASSWORD, kdf: FAST256 });
+    c.ok('kontrola bez mutácie prejde', back.name === ok.name && sameBytes(back.data, data));
+    const muts = {
+      'bajt v strede PNG (IDAT)': (png) => { const p = png.slice(); p[png.length >> 1] ^= 0x01; return p; },
+      'platné PNG, 1 LSB pixela': async (png) => {
+        const img = await I.loadImage(png); const r = img.rgba.slice(); r[4 * 777] ^= 1;
+        return I.encodePNG(r, img.width, img.height);
+      },
+    };
+    for (const [what, tamperPNG] of Object.entries(muts)) {
+      const why = await rejectsCode(Steg._test.embed(Object.assign({ random: new TestRNG(utf8('d3')), tamperPNG }, base)), 'verificationFailed');
+      c.ok(what + ' → verificationFailed', why === null, why);
+    }
+    c.note('obe mutácie → verificationFailed, bez výstupu');
+    return c.result();
+  });
+
+  /* ------------------------------------------------------------------ E. Mac → web */
+  def('E1', 'E', 'PNG z Mac jadra (sgmac) → steg.extract (produkcia)', async () => {
+    const { steg: Steg, image: I } = M(), X = PAGE.fixtures.macPng, c = new Checks();
+    const png = b64dec(X.b64);
+    c.eq('SHA-256 vloženého PNG', await sha256a(png), X.pngSha256);
+    const img = await I.loadImage(png);
+    c.note('PNG ' + png.length + ' B, ' + img.width + '×' + img.height + ', jadro ' + X.core);
+    const r = await Steg.extract(png, X.password);
+    c.eq('meno', r.name, X.name);
+    c.eq('meno UTF-8', hex(utf8(r.name)), X.nameUtf8Hex);
+    c.eq('dĺžka dát', r.data.length, X.dataBytes);
+    const h = await sha256a(r.data);
+    c.eq('SHA-256 dát', h, X.dataSha256);
+    c.note('„' + r.name + '“, ' + r.data.length + ' B, SHA ' + h.slice(0, 16) + '…');
+    return c.result();
+  }, { prod: true });
+
+  /* ------------------------------------------------------------------ F. Web → Mac (voliteľné) */
+  def('F1', 'F', 'vytvoriť PNG pre Mac (produkcia)', async () => {
+    const { steg: Steg, image: I } = M(), c = new Checks();
+    const r = raster(128, 96, 'f-cover');
+    const cover = await I.encodePNG(r.rgba, r.width, r.height), data = utf8(F_TEXT);
+    const { png, name } = await Steg.embed({ data, name: F_NAME, image: cover, password: TEST_PASSWORD });
+    const sha = await sha256a(png), dataSha = await sha256a(data);
+    c.note('PNG ' + png.length + ' B, SHA ' + sha.slice(0, 16) + '… (povinné overenie po vložení prešlo)');
+    return c.result({ data: { b64: b64enc(png), bytes: png.length, sha, name, password: TEST_PASSWORD, dataBytes: data.length, dataSha } });
+  }, { prod: true, optional: true });
+
+  async function run(id, ctx) {
+    const t = TESTS.find((x) => x.id === id);
+    if (!t) return { status: 'FAIL', ms: null, detail: 'neznámy test ' + id };
+    const t0 = performance.now();
+    try {
+      await init();
+      const r = await t.run(ctx || {});
+      r.ms = performance.now() - t0;
+      return r;
+    } catch (e) {
+      const err = { name: e && e.name, code: e && e.code, message: String((e && e.message) || e) };
+      return { status: 'FAIL', ms: performance.now() - t0, detail: (err.name ? err.name + (err.code !== undefined ? ' [' + err.code + ']' : '') + ': ' : '') + err.message, error: err };
+    }
+  }
+
+  global.SGPageTests = Object.freeze({
+    list: TESTS.map(({ id, sec, name, prod, info, optional }) => ({ id, sec, name, prod, info: !!info, optional: !!optional })),
+    init, run,
+    _internal: Object.freeze({ sha256, TestRNG, raster, b64enc, b64dec }),
+  });
+})(typeof globalThis !== 'undefined' ? globalThis : self);
+</script>
+
+<!-- Obsluha správ vo Workeri (nespúšťa sa na stránke, iba sa vloží do Blobu). -->
+<script id="worker-src" type="text/plain">
+self.onmessage = async function (ev) {
+  const msg = ev.data;
+  try {
+    if (msg.cmd === 'init') {
+      await self.SGPageTests.init();
+      self.postMessage({ id: msg.id, ok: true });
+    } else if (msg.cmd === 'run') {
+      self.postMessage({ id: msg.id, ok: true, result: await self.SGPageTests.run(msg.test, { mode: 'worker' }) });
+    }
+  } catch (e) {
+    self.postMessage({ id: msg.id, ok: false, error: { name: e && e.name, message: String(e && e.message), code: e && e.code } });
+  }
+};
+</script>
+
+<!-- Stránka (DOM): Worker z blob:, záloha hlavné vlákno, tabuľky výsledkov. -->
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const P = window.SG_PAGE, TESTS = window.SGPageTests.list;
+  $('ua').textContent = navigator.userAgent;
+  $('wasm').textContent = 'SHA-256 podľa buildu ' + P.wasmSha256 + ' (kontrola v teste A1)';
+
+  function moduleTexts() {
+    return { image: $('mod-image').textContent, sg1: $('mod-sg1').textContent, steg: $('mod-steg').textContent };
+  }
+
+  /* ---- Bežec: Web Worker z Blobu, inak hlavné vlákno s upozornením ---- */
+  let runner = null, seq = 0;
+
+  function startWorker() {
+    return new Promise((resolve, reject) => {
+      let worker, url;
+      try {
+        const src = [$('kdf-src').textContent, window.SGLoader.bundle(moduleTexts()), $('page-data').textContent,
+                     $('tests-src').textContent, $('worker-src').textContent].join('\n');
+        url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+        worker = new Worker(url);
+      } catch (e) { if (url) URL.revokeObjectURL(url); reject(e); return; }
+      const pending = new Map();
+      const fail = (why) => { for (const [, p] of pending) p.reject(why); pending.clear(); };
+      worker.onmessage = (ev) => {
+        const m = ev.data, p = pending.get(m.id);
+        if (!p) return;
+        pending.delete(m.id);
+        m.ok ? p.resolve(m.result) : p.reject(m.error);
+      };
+      worker.onerror = (ev) => {
+        ev.preventDefault();
+        fail({ name: 'WorkerError', message: 'Výpočet vo Workeri spadol' + (ev.message ? ': ' + ev.message : '') + ' (možný nedostatok pamäte).' });
+      };
+      const call = (msg) => new Promise((res, rej) => { msg.id = ++seq; pending.set(msg.id, { resolve: res, reject: rej }); worker.postMessage(msg); });
+      const timer = setTimeout(() => { fail({ name: 'WorkerError', message: 'Worker neodpovedal do 15 s' }); }, 15000);
+      call({ cmd: 'init' }).then(() => {
+        clearTimeout(timer);
+        URL.revokeObjectURL(url);
+        resolve({ mode: 'worker', run: (id) => call({ cmd: 'run', test: id }), terminate: () => worker.terminate() });
+      }, (e) => { clearTimeout(timer); URL.revokeObjectURL(url); worker.terminate(); reject(e); });
+    });
+  }
+
+  async function startMain(reason) {
+    if (!window.SGModules) {
+      const s = document.createElement('script');
+      s.textContent = window.SGLoader.bundle(moduleTexts());
+      document.head.appendChild(s);
+      if (!window.SGModules) throw new Error('moduly sa v hlavnom vlákne nenačítali (CSP alebo chyba skriptu)');
+    }
+    await window.SGPageTests.init();
+    const w = $('mode-warn');
+    w.textContent = 'Web Worker sa nedal spustiť (' + reason + '). Výpočet beží v hlavnom vlákne – počas testov 2 GiB stránka na niekoľko sekúnd zamrzne.';
+    w.classList.remove('hidden');
+    return { mode: 'main', run: (id) => window.SGPageTests.run(id, { mode: 'main' }), terminate: () => {} };
+  }
+
+  async function getRunner() {
+    if (runner) return runner;
+    try {
+      runner = await startWorker();
+      $('mode').textContent = 'Web Worker (Blob) – stránka počas výpočtu nezamrzne';
+    } catch (e) {
+      runner = await startMain((e && (e.message || e.name)) || String(e));
+      $('mode').textContent = 'hlavné vlákno (záložný režim)';
+    }
+    return runner;
+  }
+
+  /* ---- Tabuľky ---- */
+  const results = {};   // id → status
+  const rowOf = {};
+  function row(t) {
+    if (rowOf[t.id]) return rowOf[t.id];
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td></td><td class="res NONE">–</td><td class="t"></td><td class="mono"></td>';
+    tr.cells[0].textContent = t.name + (t.prod ? ' [2 GiB]' : '');
+    $('rows-' + t.sec).appendChild(tr);
+    return (rowOf[t.id] = tr);
+  }
+  function setRow(tr, status, ms, detail) {
+    tr.cells[1].textContent = status === 'RUN' ? 'beží…' : status;
+    tr.cells[1].className = 'res ' + status;
+    tr.cells[2].textContent = ms === null || ms === undefined ? '' : (ms / 1000).toFixed(2) + ' s';
+    tr.cells[3].textContent = detail || '';
+  }
+  TESTS.forEach(row);
+
+  function summary() {
+    const req = TESTS.filter((t) => t.sec !== 'F');
+    const cnt = { PASS: 0, FAIL: 0, WARN: 0, none: 0 };
+    req.forEach((t) => { const s = results[t.id]; s ? cnt[s]++ : cnt.none++; });
+    const el = $('summary');
+    const all = cnt.PASS === req.length;
+    el.textContent = 'A–E: ' + (all ? 'PASS' : cnt.FAIL ? 'FAIL' : 'neúplné') + ' – PASS ' + cnt.PASS + ', FAIL ' + cnt.FAIL +
+      ', WARN ' + cnt.WARN + ', nespustené ' + cnt.none + ' z ' + req.length + (results.F1 ? ' · F: ' + results.F1 : '');
+    el.className = 'sum ' + (all ? 'PASS' : cnt.FAIL ? 'FAIL' : '');
+  }
+
+  const buttons = () => Array.from(document.querySelectorAll('button[id^="btn-"]')).filter((b) => !b.id.startsWith('btn-f-'));
+
+  function showF(d) {
+    $('f-png').textContent = d.bytes + ' B';
+    $('f-sha').textContent = d.sha;
+    $('f-pw').textContent = d.password;
+    $('f-name').textContent = d.name;
+    $('f-data').textContent = d.dataBytes + ' B, SHA-256 ' + d.dataSha;
+    $('f-b64').value = d.b64;
+    $('f-copy-res').textContent = '';
+    $('f-out').classList.remove('hidden');
+  }
+
+  async function runIds(ids) {
+    buttons().forEach((b) => (b.disabled = true));
+    const errBox = $('prod-err');
+    errBox.classList.add('hidden'); errBox.textContent = '';
+    try {
+      let r;
+      try { r = await getRunner(); } catch (e) {
+        ids.forEach((id) => { setRow(rowOf[id], 'FAIL', null, 'inicializácia: ' + ((e && e.message) || e)); results[id] = 'FAIL'; });
+        return;
+      }
+      for (const id of ids) {
+        const tr = rowOf[id];
+        setRow(tr, 'RUN', null, '');
+        await new Promise((res) => setTimeout(res, 30)); // nech sa riadok vykreslí (hlavné vlákno)
+        let res;
+        try {
+          res = id === 'A0' ? { status: r.mode === 'worker' ? 'PASS' : 'WARN', ms: 0,
+                                detail: r.mode === 'worker' ? 'Web Worker z blob: (stránka počas výpočtu nezamrzne)' : 'hlavné vlákno (záložný režim – Worker sa nedal spustiť)' }
+                            : await r.run(id);
+        } catch (e) {
+          res = { status: 'FAIL', ms: null, detail: (e && e.name ? e.name + ': ' : '') + (e && e.message) };
+          if (e && e.name === 'WorkerError') {
+            errBox.textContent = 'Worker spadol – pravdepodobne nedostatok pamäte na Argon2id 2 GiB. Zatvorte iné karty a aplikácie a skúste znova. (' + e.message + ')';
+            errBox.classList.remove('hidden');
+            if (runner) { runner.terminate(); runner = null; }   // nabudúce nový Worker
+          }
+        }
+        if (res.error && (res.error.name === 'KdfOutOfMemoryError' || res.error.code === 'keyDerivationOutOfMemory')) {
+          errBox.textContent = 'Prehliadač nemá dosť pamäte na Argon2id 2 GiB. Zatvorte iné karty a aplikácie a skúste znova, prípadne iný prehliadač.';
+          errBox.classList.remove('hidden');
+        }
+        setRow(tr, res.status, res.ms, res.detail);
+        results[id] = res.status;
+        if (id === 'F1' && res.status === 'PASS' && res.data) showF(res.data);
+        summary();
+      }
+    } finally {
+      buttons().forEach((b) => (b.disabled = false));
+    }
+  }
+
+  const ids = (pred) => TESTS.filter(pred).map((t) => t.id);
+  $('btn-A').onclick = () => runIds(ids((t) => t.sec === 'A'));
+  $('btn-B').onclick = () => runIds(ids((t) => t.sec === 'B' && !t.prod));
+  $('btn-Bc').onclick = () => runIds(ids((t) => t.sec === 'B' && t.prod));
+  $('btn-C').onclick = () => runIds(ids((t) => t.sec === 'C'));
+  $('btn-D').onclick = () => runIds(ids((t) => t.sec === 'D'));
+  $('btn-E').onclick = () => runIds(ids((t) => t.sec === 'E'));
+  $('btn-F').onclick = () => runIds(ids((t) => t.sec === 'F'));
+  $('btn-all').onclick = () => runIds(ids((t) => t.sec !== 'F'));
+  $('btn-f-sel').onclick = () => { $('f-b64').focus(); $('f-b64').select(); };
+  $('btn-f-copy').onclick = async () => {
+    try { await navigator.clipboard.writeText($('f-b64').value); $('f-copy-res').textContent = 'skopírované'; }
+    catch (_) { $('f-b64').focus(); $('f-b64').select(); $('f-copy-res').textContent = 'schránka nedostupná – text je označený, stlačte ⌘C'; }
+  };
+  summary();
+  getRunner().catch((e) => { $('mode').textContent = 'chyba: ' + ((e && e.message) || e); });
+})();
+</script>
+</body>
+</html>

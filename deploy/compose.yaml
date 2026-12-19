@@ -1,0 +1,101 @@
+# Produkčný compose (server) – spoločný základ oboch režimov. Spúšťa sa v REMOTE_DIR/current spolu so súborom režimu:
+#   edge: docker compose --env-file target.env -f compose.yaml -f compose.edge.yaml up -d --force-recreate
+#   npm:  docker compose --env-file target.env -f compose.yaml -f compose.npm.yaml up -d --force-recreate
+# Rozloženie vydania: compose*.yaml, nginx.conf, headers.conf, csp-app.conf, counter-proxy.conf, target.env, site/, counter/, texts/ (+ edge/ v režime edge)
+# Dáta počítadla sú MIMO vydaní: ${REMOTE_DIR}/data (prežijú nasadenie aj návrat späť). Logy: Docker volume steganosaurus_logs.
+# Tu web nemá port ani vonkajšiu sieť; pridá ich súbor režimu (edge: 127.0.0.1:8081, npm: externá sieť NPM).
+name: steganosaurus
+
+services:
+  # Jednorazová príprava práv (krok 07) pri každom `up`: priečinok logov pre nginx (zapisuje) a skupinu 101 (počítadlo číta
+  # a maže uzavreté dni), priečinok dát iba pre počítadlo – pevné UID/GID 10001 (krok 06, 07a m-5: nie UID 1000, ktoré má na
+  # hostiteli bežný používateľ). `chown -R`, aby sa prevzali aj dáta zo staršieho vydania (UID 1000). Bez siete; potom skončí.
+  steganosaurus-init:
+    image: node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
+    entrypoint: ["sh", "-c", "chown 101:101 /logs && chmod 0770 /logs && chown -R 10001:10001 /data && chmod 0700 /data"]
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [CHOWN, FOWNER, DAC_READ_SEARCH]   # krok 06: chown -R musí prejsť data/ (700, iný vlastník); iba čítanie/prechod, nie zápis
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 32m
+    pids_limit: 8
+    restart: "no"
+    logging:
+      driver: none
+    volumes:
+      - logs:/logs
+      - ${REMOTE_DIR:?nastav REMOTE_DIR v target.env}/data:/data
+
+  steganosaurus-web:
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    container_name: steganosaurus-web
+    # Vlastný entrypoint obrazu (docker-entrypoint.sh) zapisuje do /etc/nginx → pri read_only nechceme.
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+      - /run:size=1m
+    # Iba štyri oprávnenia, ktoré nginx s `user nginx` a portom 80 potrebuje:
+    #  NET_BIND_SERVICE – port 80 (< 1024); SETUID/SETGID – master zníži workery na používateľa nginx;
+    #  CHOWN – master odovzdá workeru vlastníctvo dočasných adresárov.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, SETUID, SETGID, NET_BIND_SERVICE]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 64
+    restart: unless-stopped
+    # Logovanie Dockera vypnuté: ovládač `local`/`json-file` pridáva ku každému riadku čas a nginx tam píše aspoň
+    # chybové hlásenia; ovládač `none` neuloží nič. Prístupový log je iba súbor vo volume `logs` (dátum, cesta, stav).
+    logging:
+      driver: none
+    volumes:
+      - ./site:/usr/share/steganosaurus/site:ro
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./headers.conf:/etc/nginx/steganosaurus/headers.conf:ro
+      - ./csp-app.conf:/etc/nginx/steganosaurus/csp-app.conf:ro
+      - ./counter-proxy.conf:/etc/nginx/steganosaurus/counter-proxy.conf:ro
+      - logs:/var/log/steganosaurus
+    networks:
+      - internal
+    depends_on:
+      steganosaurus-init:
+        condition: service_completed_successfully
+
+  # Počítadlo (krok 07): Node bez knižníc, iba v internej sieti (bez prístupu von), port 8080 iba pre web.
+  # Krok 06: beží ako UID/GID 10001 (v obraze ani na hostiteli nie je bežný používateľ s týmto číslom), skupina 101 na čítanie logov.
+  steganosaurus-counter:
+    image: node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
+    container_name: steganosaurus-counter
+    entrypoint: ["node", "--max-old-space-size=32", "/app/server.mjs"]
+    user: "10001:10001"
+    group_add: ["101"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 32
+    restart: unless-stopped
+    logging:
+      driver: none
+    volumes:
+      - ./counter:/app:ro
+      - ./texts:/texts:ro
+      - logs:/logs
+      - ${REMOTE_DIR:?nastav REMOTE_DIR v target.env}/data:/data
+    networks:
+      - internal
+    depends_on:
+      steganosaurus-init:
+        condition: service_completed_successfully
+
+volumes:
+  logs:
+
+networks:
+  internal:
+    internal: true

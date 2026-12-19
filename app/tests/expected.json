@@ -1,0 +1,37 @@
+{
+  "_comment": "Krok 09: referenčné hodnoty vypočítané natívne (Apple clang, zdroje ../SteganosaurusCore/Sources/CArgon2, lanes = threads = p, verzia 0x13). Testovacie hodnoty, nie tajné.",
+  "a_rfc9106": {
+    "desc": "RFC 9106 5.3 Argon2id (secret, ad)",
+    "pwd_hex": "0101010101010101010101010101010101010101010101010101010101010101",
+    "salt_hex": "02020202020202020202020202020202",
+    "secret_hex": "0303030303030303",
+    "ad_hex": "040404040404040404040404",
+    "m": 32,
+    "t": 3,
+    "p": 4,
+    "out_len": 32,
+    "expected": "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659"
+  },
+  "b_sg1_vector_1": {
+    "desc": "master z SteganosaurusCore Fixtures/sg1-vector-1/vector.json (heslo NFC UTF-8)",
+    "password": "testovacie heslo SG1 – žltý kôň",
+    "salt_hex": "79842b79d584054dcf9d63e091241b06",
+    "m": 256,
+    "t": 2,
+    "p": 2,
+    "out_len": 32,
+    "expected": "054bcd260285d283c28fd54b636125e65c898b5c696ad100c0f1655e747524fc"
+  },
+  "c_production": {
+    "desc": "produkčné parametre SG1 (2 GiB, t=1, p=4), testovacie heslo, soľ 16 × 0x00",
+    "password": "steganosaurus-web-test",
+    "salt_hex": "00000000000000000000000000000000",
+    "m": 2097152,
+    "t": 1,
+    "p": 4,
+    "out_len": 32,
+    "expected": "9970beeaae1a5fe4319e0bd9bde8a066ff2d2e5863b49128100e19c3ade25e92",
+    "native_time_s": 0.389,
+    "native_threads": 4
+  }
+}

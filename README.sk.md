@@ -1,0 +1,126 @@
+# Steganosaurus
+
+Steganosaurus zašifruje súbor heslom a skryje ho v obrázku PNG alebo BMP. Výsledkom je obyčajne vyzerajúce PNG;
+s tým istým heslom sa súbor dá znova vybrať. Všetko beží v prehliadači – heslo, súbory ani obrázky sa nikam neodosielajú.
+
+- Web: https://steganosaurus.org
+- Tor: http://2pucybrxk7sd6jtdbfuurcpys45x7ipxg3yoh375fkjuj6755i3rirqd.onion/
+
+English: [README.md](README.md)
+
+## Formát SG1 v kocke
+
+Kľúč sa z hesla odvodí funkciou **Argon2id**. Sú dva režimy:
+
+- **Počítač** – najsilnejšia ochrana, na počítači predvolený.
+- **iPhone / iPad** – ľahší výpočet, funguje aj na mobile; útočník v ňom však skúša heslá lacnejšie.
+
+Zašifrovaný súbor (AES-256-GCM) sa rozloží do najnižších bitov pixelov obrázka v poradí, ktoré závisí od hesla.
+Stratené heslo sa nedá obnoviť. Obrázky z režimu Počítač sú bajt po bajte zhodné s formátom aplikácií Steganosaurus
+pre Mac a iPhone; režim iPhone / iPad je zatiaľ iba na webe.
+
+Technické podrobnosti:
+
+| | Počítač | iPhone / iPad |
+|---|---|---|
+| Argon2id (verzia 0x13, výstup 32 B) | m = 2 097 152 KiB (2 GiB), t = 1, p = 4 | m = 262 144 KiB (256 MiB), t = 1, p = 4 |
+
+Všetko ostatné je pre oba režimy rovnaké: náhodná soľ 16 B; z výstupu Argon2id sa cez HKDF-SHA256 odvodia samostatné
+kľúče na šifrovanie, permutáciu slotov a dĺžku; AES-256-GCM s rozmermi obrázka ako pridruženými dátami; vkladanie do LSB.
+Režim sa do obrázka nezapisuje (bez kľúča je viditeľná iba soľ), preto výber na počítači a tablete (iPad) skúša oba
+režimy, najprv iPhone / iPad; na telefóne iba režim iPhone / iPad. Argon2id beží ako WebAssembly (`app/build/argon2.wasm`,
+zostavené z `third_party/argon2`), ostatné cez Web Crypto API prehliadača.
+
+## Ako overiť, že web beží z tohto zdroja
+
+Stránka aplikácie https://steganosaurus.org/app/ je jeden samostatný súbor HTML (všetky skripty, texty aj modul
+WebAssembly sú vložené). Jej SHA-256 sa musí zhodovať s reprodukovateľným buildom z tohto repozitára:
+
+```
+curl -s https://steganosaurus.org/app/ | shasum -a 256      # Linux: sha256sum
+```
+
+Očakávaná hodnota pre vydanie `20261219-090742`: `be3c681d38125653d281175ba280b021439abac97e256d3893ef081806c3332b` (pozri `SHA256SUMS.txt`).
+
+Vlastný build z čistého klonu:
+
+```
+bash build.sh app                  # → app/dist/steganosaurus-web.html a jeho SHA-256
+shasum -a 256 -c SHA256SUMS.txt    # stránka aplikácie a argon2.wasm
+```
+
+`build.sh app` potrebuje iba `bash`, `node` a bežné nástroje macOS (`shasum`, `base64`, `awk`, `stat`). Skripty buildu
+používajú voľby BSD/macOS (`stat -f`); build na Linuxe nie je otestovaný.
+
+Voliteľne prestavba modulu WebAssembly z `third_party/argon2` (treba clang s cieľom `wasm32-wasip1`, `wasm-ld` a wasi-libc):
+
+```
+bash build.sh wasm                 # prepíše app/build/argon2.wasm
+git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
+```
+
+Otestované 2026-12-19: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0 (clang-2100.5.3.3), Homebrew LLD 23.1.7,
+Homebrew wasi-libc 34, Node.js v26.15.0. Stránka aplikácie aj `argon2.wasm` boli bajtovo zhodné so zverejnenými.
+
+## Build a testy
+
+```
+bash build.sh app     # stránka aplikácie (app/dist/)
+bash build.sh site    # web okolo aplikácie (site/: úvod, súkromie, kontakt, 404 vo všetkých jazykoch)
+bash build.sh test    # node --test v app/ a v koreni repozitára
+```
+
+Stačí Node.js – bez balíkov, bez `npm install`. V repozitári sú testy, ktoré bežia bez súkromných častí projektu.
+Nie sú tu: testy nezverejneného variantu aplikácie, testy, ktoré potrebujú testovacie vektory a pomocné
+programy (nezverejneného) jadra Mac/iPhone, a testy servera a nasadenia v Dockeri. Dva zahrnuté testy sa preskočia,
+lebo potrebujú súkromný cieľ nasadenia.
+
+## Štruktúra
+
+```
+app/              aplikácia (jedna stránka HTML): src/ moduly JavaScript a šablóna, i18n/ texty,
+                  wasm/ väzba Argon2 pre WebAssembly, build/argon2.wasm, scripts/ build, tests/
+web/              web okolo aplikácie: šablóny, texty po jazykoch, ikony, robots.txt, security.txt
+scripts/          build site/ (build_site.sh, build_site.mjs)
+counter/          služba počítadla (Node.js bez balíkov)
+deploy/           nastavenie nginx a Docker Compose, skripty nasadenia (vlastný server s nginx a Let's Encrypt;
+                  deploy/target.env.example), onion služba Tor (deploy/onion/)
+tests/            testy webu a počítadla
+third_party/argon2/  referenčná implementácia Argon2 bez zmeny (LICENSE, SHA256SUMS)
+build.sh          príkazy buildu a testov tohto repozitára
+```
+
+## Nasadenie
+
+`deploy/` obsahuje nastavenie ostrého servera: kontajner `steganosaurus-web` (nginx s bezpečnostnými hlavičkami),
+kontajner počítadla a vstupný nginx `steganosaurus-edge` s Let's Encrypt (`compose.edge.yaml`, `edge/`). Cieľ sa nastaví
+v `deploy/target.env` (kópia `deploy/target.env.example`); `deploy.sh` nahrá nové vydanie, `rollback.sh` prepne späť,
+`check_live.sh` a `server_check.sh` iba kontrolujú. Jednorazová príprava servera a jeho prevádzkový postup nie sú súčasťou
+tohto repozitára.
+
+Onion služba Tor je tor na hostiteľovi, nie v Dockeri (`deploy/onion/steganosaurus.torrc`). Jej `HiddenServicePort`
+smeruje na samostatný server blok nginx na `127.0.0.1:8082`, ktorý ignoruje `X-Real-IP`, takže všetci návštevníci cez
+onion majú spoločný limit požiadaviek. Kľúč služby sa zálohuje mimo servera.
+
+## Súkromie
+
+Aplikácia neodosiela heslo, súbor ani obrázok. Web nepoužíva cookies, nič neukladá v prehliadači a nič nenačítava
+z iných serverov. Počítajú sa iba dva súčty, oba verejne na úvodnej stránke:
+
+- **A – návštevy:** z prístupového logu webového servera, ktorý neobsahuje IP adresu, User-Agent ani presný čas.
+- **B – stiahnuté súbory:** po kliknutí na *Stiahnuť súbor* v časti *Overiť a vybrať* aplikácia odošle prázdnu požiadavku
+  s jediným údajom `op=extract` (`POST /api/count`). Nič iné sa neposiela ani neukladá.
+
+Vstupný server (reverzná proxy) zapisuje iba chybové a zablokované požiadavky s IP adresou, časom a adresou požiadavky
+na automatické blokovanie útokov a riešenie porúch; najneskôr po 8 dňoch sa zmažú, v automatických zálohách servera
+môžu ostať ešte najviac 10 dní. Podrobne: https://steganosaurus.org/sukromie/
+
+## Bezpečnosť
+
+Bezpečnostné nedostatky hláste súkromne – pozri [SECURITY.md](SECURITY.md).
+
+## Licencia
+
+Steganosaurus je pod licenciou GNU Affero General Public License v3.0 alebo novšou (AGPL-3.0-or-later), pozri
+[LICENSE](LICENSE). `third_party/argon2` je referenčná implementácia Argon2 pod licenciou CC0 1.0 alebo Apache License 2.0
+(podľa vašej voľby), pozri [third_party/argon2/LICENSE](third_party/argon2/LICENSE).

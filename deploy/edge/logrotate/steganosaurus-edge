@@ -1,0 +1,17 @@
+# logrotate pre logy vstupného nginx steganosaurus-edge (krok 06). Inštaluje vlastník: /etc/logrotate.d/steganosaurus-edge
+# Denne, 7 starších súborov, potom sa zmažú (najviac ~8 dní záznamov). copytruncate: nginx zapisuje s O_APPEND, takže skrátenie
+# je bezpečné; netreba `docker exec … nginx -s reopen` z hostiteľa (funguje aj keď kontajner nebeží) ani práva workera na
+# priečinok logov (root 750). Riziko: riadky zapísané medzi skopírovaním a skrátením (milisekundy) sa stratia – ide iba o 4xx/5xx.
+# fail2ban skrátenie súboru rozpozná a číta ďalej od začiatku.
+# ifempty (krok 06b, B-1): rotovať denne VŽDY, aj prázdny súbor. S notifempty sa po tichých dňoch nerotuje a `maxage` sa kontroluje
+# iba pri rotácii, takže error.log.1 / access.log.1 s IP by ostal aj týždne. Spolu s rotate 7 je žiadny riadok starší než ~8 dní.
+/opt/steganosaurus/edge-logs/access.log /opt/steganosaurus/edge-logs/error.log {
+    daily
+    rotate 7
+    maxage 8
+    missingok
+    ifempty
+    copytruncate
+    compress
+    delaycompress
+}

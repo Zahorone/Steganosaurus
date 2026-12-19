@@ -1,0 +1,20 @@
+# logrotate pre /var/log/fail2ban.log (krok 06b, B-2). Náhrada súboru z balíka fail2ban. Inštaluje vlastník: /etc/logrotate.d/fail2ban
+# (pôvodný súbor sa najprv zálohuje MIMO /etc/logrotate.d/).
+# Prečo: fail2ban.log obsahuje IP (Found, Ban, Unban). Ubuntu ho rotuje weekly, rotate 4 (~5 týždňov), text súkromia sľubuje
+# „najneskôr po 8 dňoch“. Preto denne, 7 starších súborov, maxage 8, a ifempty (rotuje sa aj prázdny súbor). Platí aj pre jail sshd.
+# Aktualizácia balíka: súbor je conffile. dpkg upravený conffile bez otázky neprepíše; unattended-upgrades ponechá starý, ak má
+# `Dpkg::Options --force-confold`, inak balík s novou verziou conffile odloží na ručnú aktualizáciu (tam zvoľ „keep your version“).
+# Overenie po aktualizácii: sudo cat /etc/logrotate.d/fail2ban  (musí byť daily, rotate 7, maxage 8, ifempty)
+/var/log/fail2ban.log {
+    daily
+    rotate 7
+    maxage 8
+    ifempty
+    missingok
+    compress
+    delaycompress
+    postrotate
+        fail2ban-client flushlogs 1>/dev/null
+    endscript
+    create 640 root adm
+}

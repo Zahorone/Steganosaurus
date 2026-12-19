@@ -1,0 +1,9 @@
+[
+  {"code": "sk", "name": "Slovenčina", "locale": "sk_SK", "dir": "ltr", "live": true, "reviewed": true, "match": ["sk", "cs"]},
+  {"code": "en", "name": "English", "locale": "en_US", "dir": "ltr", "live": true, "reviewed": true, "match": ["en"]},
+  {"code": "de", "name": "Deutsch", "locale": "de_DE", "dir": "ltr", "live": true, "reviewed": false, "match": ["de"]},
+  {"code": "ru", "name": "Русский", "locale": "ru_RU", "dir": "ltr", "live": true, "reviewed": false, "match": ["ru"]},
+  {"code": "zh", "name": "中文（简体）", "locale": "zh_CN", "dir": "ltr", "live": true, "reviewed": false, "match": ["zh"]},
+  {"code": "ja", "name": "日本語", "locale": "ja_JP", "dir": "ltr", "live": true, "reviewed": true, "match": ["ja"]},
+  {"code": "fa", "name": "فارسی", "locale": "fa_IR", "dir": "rtl", "live": true, "reviewed": false, "match": ["fa"]}
+]
