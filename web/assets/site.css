@@ -54,3 +54,5 @@ li { margin: .3rem 0; }
 :lang(zh) { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif; }
 :lang(ja) { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", "Yu Gothic", Meiryo, system-ui, sans-serif; }
 :lang(fa) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", system-ui, sans-serif; }
+/* Krok G1: SHA-256 offline súboru na Kontakte – celé na označenie a skopírovanie, zalomí sa kdekoľvek (360 px bez posunu). */
+.sha256 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; -webkit-user-select: all; user-select: all; overflow-wrap: anywhere; word-break: break-all; }

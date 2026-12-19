@@ -29,7 +29,7 @@ Technical details:
 Everything else is the same for both modes: 16-byte random salt; the Argon2id output is expanded with HKDF-SHA256 into
 separate keys for encryption, slot permutation and length; AES-256-GCM with the image dimensions as associated data;
 LSB embedding. The mode is not stored in the image (without the key nothing but the salt is visible), so on computers
-and tablets (iPad) extraction tries both modes, the iPhone / iPad mode first; on phones only the iPhone / iPad mode is
+and most iPads extraction tries both modes, the iPhone / iPad mode first; on phones only the iPhone / iPad mode is
 tried. Argon2id runs as WebAssembly (`app/build/argon2.wasm`, built from `third_party/argon2`), everything else uses
 the browser's Web Crypto API.
 
@@ -48,7 +48,8 @@ Rebuild it yourself from a clean clone:
 
 ```
 bash build.sh app                  # → app/dist/steganosaurus-web.html and its SHA-256
-shasum -a 256 -c SHA256SUMS.txt    # app page and argon2.wasm
+bash build.sh offline              # → app/dist/steganosaurus-offline.html (see Offline version)
+shasum -a 256 -c SHA256SUMS.txt    # app page, offline file and argon2.wasm
 ```
 
 `build.sh app` needs only `bash`, `node` and the standard macOS tools (`shasum`, `base64`, `awk`, `stat`). The build
@@ -65,10 +66,35 @@ git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
 Tested on 2026-12-19 with: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0 (clang-2100.5.3.3), Homebrew LLD 23.1.7,
 Homebrew wasi-libc 34, Node.js v26.15.0. Both the app page and `argon2.wasm` were byte-identical to the published ones.
 
+## Offline version
+
+The app is also available as a single HTML file, `steganosaurus-offline.html`, attached to the
+[releases](https://github.com/Zahorone/Steganosaurus/releases) of this repository. Download it and open it in a browser
+from your disk: no internet connection, no server and no installation are needed, and it can be passed on like any
+other file. It is the same app as https://steganosaurus.org/app/, except that it never connects anywhere (its
+Content-Security-Policy has no `connect-src`, so the download counter is not sent) and its footer links to the website
+and this repository.
+
+Anyone can pass on a modified copy, so check the file before using it. Its SHA-256 must be the same as in the release,
+in `SHA256SUMS.txt` and on the contact page https://steganosaurus.org/en/contact/:
+
+```
+shasum -a 256 steganosaurus-offline.html     # Linux: sha256sum; Windows: certutil -hashfile steganosaurus-offline.html SHA256
+```
+
+Expected: `e599ec4586e58083773d579ca935710aa6d8648357c407c79f4f0ead3f1f09ac`. The file is a build output and is not stored in git; rebuild it with
+`bash build.sh offline` and compare.
+
+Limitations:
+
+- Computer mode needs a lot of memory (Argon2id with 2 GiB); on weak phones only the iPhone / iPad mode works.
+- On iPhone the HTML file does not run when opened from the Files app; use https://steganosaurus.org there.
+
 ## Build and tests
 
 ```
 bash build.sh app     # app page (app/dist/)
+bash build.sh offline # offline file (app/dist/steganosaurus-offline.html)
 bash build.sh site    # the website around the app (site/: home, privacy, contact, 404 in all languages)
 bash build.sh test    # node --test in app/ and in the repository root
 ```
@@ -76,7 +102,7 @@ bash build.sh test    # node --test in app/ and in the repository root
 Only Node.js is needed – no packages, no `npm install`. The repository contains the tests that run without the private
 parts of the project. Not included: tests of an unpublished variant of the app, tests that need the test
 vectors and helper programs of the (unpublished) Mac/iPhone core, and tests of the server and Docker deployment.
-Two included tests are skipped because they need a private deployment target.
+Four included tests are skipped: three need a private deployment target, one the unpublished variant of the app.
 
 ## Repository layout
 

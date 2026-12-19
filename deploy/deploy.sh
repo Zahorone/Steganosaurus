@@ -56,7 +56,7 @@ if (bad.size) die('site/ obsahuje jazyk, ktorý nie je live (' + [...bad].join('
 console.log(live.join(' '));
 JS
 )" || die "site/ obsahuje neschválený jazyk alebo web/langs.json je chybný"
-env -u BUILD_LANGS SITE_OUT="$tmpd/site" node scripts/build_site.mjs >/dev/null || die "build_site zlyhal"
+env -u BUILD_LANGS -u SITE_ONION_HOST SITE_OUT="$tmpd/site" node scripts/build_site.mjs >/dev/null || die "build_site zlyhal"
 diff -r "$tmpd/site" site >/dev/null || die "site/ nie je čerstvý build (spusti: bash scripts/build_site.sh)"
 want="$(shasum -a 256 "$DIST" | awk '{print $1}')"
 have="$(shasum -a 256 site/app/index.html | awk '{print $1}')"
@@ -77,11 +77,11 @@ dest="$REMOTE_DIR/releases/$rel"
 echo "Cieľ: $SSH_ALIAS:$dest"
 # Priečinok vydania vytvára jeden vzdialený príkaz: bez REMOTE_DIR skončí s hláškou, existujúce releases/<rel> (druhé nasadenie
 # v tej istej sekunde) odmietne. NEWREL (= upratať pri chybe) sa nastaví až po úspechu, takže cudzie vydanie sa nikdy nezmaže.
-NOREMOTE="CHYBA: $REMOTE_DIR na serveri neexistuje - pozri README.md (Deployment) (jednorazova priprava)"
+NOREMOTE="CHYBA: $REMOTE_DIR na serveri neexistuje (chyba jednorazova priprava servera)"
 MKREL="mkdir -p '$REMOTE_DIR/releases' && { mkdir '$dest' 2>/dev/null || { echo 'CHYBA: releases/$rel sa neda vytvorit (uz existuje? skus znova o sekundu)' >&2; exit 1; }; }"
 if [ "$MODE" = edge ]; then
-  # Jednorazová príprava (README): bez nej by Docker vytvoril chýbajúce priečinky s inými právami.
-  run ssh "$SSH_ALIAS" "test -d '$REMOTE_DIR' || { echo '$NOREMOTE' >&2; exit 1; }; test -d '$REMOTE_DIR/secrets' && test -d '$REMOTE_DIR/edge-logs' && test -d '$REMOTE_DIR/letsencrypt' || { echo 'CHYBA: secrets/, edge-logs/ alebo letsencrypt/ neexistuje - pozri README.md (Deployment) (jednorazova priprava, rezim edge)' >&2; exit 1; }; $MKREL && mkdir -p '$dest/counter' '$dest/texts' '$dest/edge'"
+  # Jednorazová príprava servera: bez nej by Docker vytvoril chýbajúce priečinky s inými právami.
+  run ssh "$SSH_ALIAS" "test -d '$REMOTE_DIR' || { echo '$NOREMOTE' >&2; exit 1; }; test -d '$REMOTE_DIR/secrets' && test -d '$REMOTE_DIR/edge-logs' && test -d '$REMOTE_DIR/letsencrypt' || { echo 'CHYBA: secrets/, edge-logs/ alebo letsencrypt/ neexistuje (chyba jednorazova priprava servera, rezim edge)' >&2; exit 1; }; $MKREL && mkdir -p '$dest/counter' '$dest/texts' '$dest/edge'"
 else
   run ssh "$SSH_ALIAS" "test -d '$REMOTE_DIR' || { echo '$NOREMOTE' >&2; exit 1; }; $MKREL && mkdir -p '$dest/counter' '$dest/texts'"
 fi

@@ -20,7 +20,8 @@ const TRANSLATION_ONLY = ['contact.replyLanguages', 'privacy.translationNote_htm
 // Texty zhodné s EN, ktoré sa neprekladajú (názvy, technické reťazce, oddeľovače čísel) – bod 4, zoznam výnimiek.
 const SAME_AS_EN = {
   // Krok T2: foot.onionBrowser = „Tor Browser“ (názov programu; zh má „Tor 浏览器“).
-  web: ['home.h1', 'home.stats.group', 'foot.onionBrowser'],
+  // Krok G1: nav.source = „GitHub“ (názov služby, vo všetkých jazykoch rovnaký).
+  web: ['home.h1', 'home.stats.group', 'foot.onionBrowser', 'nav.source'],
   // Krok M6: ui.embed.profileMobile = „iPhone / iPad“ (názvy zariadení, vo všetkých jazykoch rovnaké).
   app: ['app.name', 'ui.progress.step', 'ui.embed.resultDetail', 'ui.footer.buildMark', 'fmt.decimal', 'fmt.group', 'ui.embed.profileMobile'],
 };

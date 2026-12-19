@@ -30,14 +30,14 @@ if [ -d "$1" ]; then
   if [ -d "$1/data" ]; then echo "Vlastník a práva data/ (meno:UID skupina:GID práva):"; stat -c '%U:%u %G:%g %a %n' "$1/data" 2>/dev/null || ls -ldn "$1/data"; fi
   if [ "$2" = edge ]; then
     echo "Priečinky edge (očakávané: secrets root 700, edge-logs root 750, letsencrypt root 700):"
-    for d in secrets edge-logs letsencrypt; do stat -c '%U:%u %G:%g %a %n' "$1/$d" 2>/dev/null || echo "CHÝBA $1/$d - pozri README.md (Deployment), jednorazová príprava"; done
+    for d in secrets edge-logs letsencrypt; do stat -c '%U:%u %G:%g %a %n' "$1/$d" 2>/dev/null || echo "CHÝBA $1/$d - chýba jednorazová príprava servera"; done
   fi
 else
-  echo "REMOTE_DIR NEEXISTUJE - pozri README.md (Deployment), jednorazová príprava"
+  echo "REMOTE_DIR NEEXISTUJE - chýba jednorazová príprava servera"
 fi
-# Kontajner počítadla beží ako UID/GID 10001 a data/ má práva 700 – pozri README.md (Deployment) (Počítadlo, UID 10001). Iba výpis, nič sa nemení.
+# Kontajner počítadla beží ako UID/GID 10001 a data/ má práva 700. Iba výpis, nič sa nemení.
 if ! command -v getent >/dev/null 2>&1; then echo "Používateľ s UID 10001 na hostiteli: nezistené (getent nie je dostupný)"
-elif getent passwd 10001 >/dev/null 2>&1; then echo "Používateľ s UID 10001 na hostiteli: EXISTUJE ($(getent passwd 10001 | cut -d: -f1,3)) - nečakané, pozri README"; else echo "Používateľ s UID 10001 na hostiteli: NEEXISTUJE (správne)"; fi
+elif getent passwd 10001 >/dev/null 2>&1; then echo "Používateľ s UID 10001 na hostiteli: EXISTUJE ($(getent passwd 10001 | cut -d: -f1,3)) - nečakané"; else echo "Používateľ s UID 10001 na hostiteli: NEEXISTUJE (správne)"; fi
 if [ "$2" = edge ]; then
   echo "Počúvajúce porty 80/443 (edge, IPv4 aj IPv6), 8081 a 8082 (web a onion, iba 127.0.0.1), 9050 (SocksPort tor – nemá byť):"
   ss -Htln '( sport = :80 or sport = :443 or sport = :8081 or sport = :8082 or sport = :9050 )' 2>/dev/null | awk '{print $4}' | sort -u || echo "(ss nie je dostupný)"
@@ -48,9 +48,9 @@ if [ "$2" = edge ]; then
     "127.0.0.1:8082 ") echo "Port 8082 (onion): iba 127.0.0.1 (správne)" ;;
     *) echo "Port 8082 (onion): POZOR – počúva aj inde: $p8082" ;;
   esac
-  ss -Htln '( sport = :9050 )' 2>/dev/null | grep -q . && echo "SocksPort 9050: POČÚVA – nečakané (torrc má SocksPort 0, README.md (Deployment))" || echo "SocksPort 9050: nepočúva (správne)"
+  ss -Htln '( sport = :9050 )' 2>/dev/null | grep -q . && echo "SocksPort 9050: POČÚVA – nečakané (torrc má SocksPort 0)" || echo "SocksPort 9050: nepočúva (správne)"
   if command -v tor >/dev/null 2>&1; then tv="$(tor --version 2>/dev/null | head -n 1)"; else tv="tor nie je nainštalovaný"; fi
-  echo "Tor (onion, README.md (Deployment)): tor@default $(systemctl is-active tor@default 2>/dev/null || true); ${tv:-tor --version nič nevypísal}"
+  echo "Tor (onion): tor@default $(systemctl is-active tor@default 2>/dev/null || true); ${tv:-tor --version nič nevypísal}"
 fi
 REMOTE
 fi
@@ -70,7 +70,7 @@ if [ "$MODE" = npm ]; then
     "Overí, že existuje Docker sieť NPM '$NPM_NETWORK' (výpis názvu, ovládača a rozsahu)."
     "Vypíše obraz (verzia NPM je v jeho značke), stav kontajnera Nginx Proxy Managera; do kontajnera sa nevstupuje."
     "Vypíše už bežiace kontajnery steganosaurus (na novom serveri ich nemá byť žiadny)."
-    "Vypíše počet reštartov kontajnera počítadla (RestartCount); opakovane rastúci počet = poškodený counter.json, postup obnovy je v README.md (Deployment) (Počítadlo). Kontajner ešte nemusí existovať."
+    "Vypíše počet reštartov kontajnera počítadla (RestartCount); opakovane rastúci počet = poškodený counter.json. Kontajner ešte nemusí existovať."
   )
 else
   cmds=(
@@ -82,7 +82,7 @@ else
   )
   desc=(
     "Vypíše kontajnery steganosaurus a publikované porty (web iba 127.0.0.1:8081 a 127.0.0.1:8082 – onion, edge a certbot bez portov – edge je na sieti hostiteľa)."
-    "Vypíše počet reštartov kontajnera počítadla (RestartCount); rastúci počet = poškodený counter.json (README.md (Deployment), Počítadlo). Kontajner ešte nemusí existovať."
+    "Vypíše počet reštartov kontajnera počítadla (RestartCount); rastúci počet = poškodený counter.json. Kontajner ešte nemusí existovať."
     "Vypíše stav väzenia fail2ban steganosaurus-edge (počet chýb a banov; zoznam IP ignoruj pri zdieľaní výstupu)."
     "Vypíše veľkosť a súbory logov edge (access.log, error.log a rotované)."
     "Vypíše vlastníka a práva tajomstiev, logov, certifikátov a dát (očakávané: secrets 700 a htpasswd 600 root, edge-logs 750 root, letsencrypt 700 root, data 700 10001)."
@@ -116,7 +116,7 @@ if confirm "Spustiť príkazy 1-${#cmds[@]} (iba čítanie)?"; then
     # Výstup ide priamo na terminál (aj výzva sudo); nič sa nezachytáva ani neporovnáva lokálne.
     ssh -t "$SSH_ALIAS" "${cmds[$i]}" || rc=$?
     if [[ "${cmds[$i]}" == *"$ONION_HN"* ]]; then
-      if [ -z "$ONION_HOST" ]; then [ "$rc" = 0 ] && echo "ONION_HOST: v target.env prázdne – adresu zapíš do target.env (README.md (Deployment))"
+      if [ -z "$ONION_HOST" ]; then [ "$rc" = 0 ] && echo "ONION_HOST: v target.env prázdne – adresu zapíš do target.env"
       else case "$rc" in
         0) echo "ONION_HOST: ZHODA s hostname na serveri" ;;
         3) echo "ONION_HOST: NEZHODA (target.env: $ONION_HOST)" ;;

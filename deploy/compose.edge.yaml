@@ -2,9 +2,9 @@
 # docker compose --env-file target.env -f compose.yaml -f compose.edge.yaml up -d --force-recreate
 # Topológia B: verejné 80/443 počúva steganosaurus-edge priamo na hostiteľovi (network_mode host),
 # takže všetka prevádzka v4/v6 ide cez INPUT (ufw a fail2ban bez výnimiek Dockeru) a edge vidí skutočnú IP klienta.
-# Web je publikovaný IBA na 127.0.0.1:8081 (edge) a 127.0.0.1:8082 (onion, krok O1: tor na hostiteľovi, README.md (Deployment)) –
+# Web je publikovaný IBA na 127.0.0.1:8081 (edge) a 127.0.0.1:8082 (onion, krok O1: tor na hostiteľovi) –
 # žiadny verejný port nepublikuje Docker.
-# Na hostiteľovi (jednorazová príprava, README.md (Deployment)): ${REMOTE_DIR}/secrets (700, htpasswd pre test.), edge-logs (750),
+# Na hostiteľovi (jednorazová príprava): ${REMOTE_DIR}/secrets (700, htpasswd pre test.), edge-logs (750),
 # letsencrypt (700); webroot ACME je Docker volume steganosaurus_acme-webroot.
 services:
   steganosaurus-web:

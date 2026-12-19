@@ -3,7 +3,7 @@
 # Bez argumentu vráti `current` na najbližšie staršie vydanie v REMOTE_DIR/releases. Potom (s potvrdením)
 # znovu vytvorí kontajnery cez sudo docker compose. Pracuje iba v REMOTE_DIR.
 # Dáta počítadla (REMOTE_DIR/data) sú mimo vydaní – návrat ich nemení. Pri návrate na vydanie spred kroku 07 (bez počítadla)
-# ostane kontajner steganosaurus-counter bežať bez využitia (pozri README.md (Deployment), Vrátenie späť).
+# ostane kontajner steganosaurus-counter bežať bez využitia.
 # Krok 06: súbory compose podľa MODE v lokálnom target.env (edge: compose.yaml + compose.edge.yaml); vydanie musí byť z rovnakého režimu.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/_common.sh"

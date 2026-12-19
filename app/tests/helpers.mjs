@@ -17,6 +17,9 @@ export const unhex = (s) => new Uint8Array(Buffer.from(s, 'hex'));
 export const sha256hex = (u8) => createHash('sha256').update(u8).digest('hex');
 
 /* Krok Org M2: zmrazené vstupy artefaktu (artifact/src, artifact/i18n, artifact/SHA256SUMS). */
+/** Krok Org G1: text i18n/<kód>.json tak, ako ho vloží variant web – bez riadkov kľúčov ui.footer.offline* (iba offline súbor). */
+export const OFFLINE_KEY_LINE = /^  "ui\.footer\.offline[A-Za-z0-9]*": .*\n/gm;
+export const webI18nText = (text) => text.replace(OFFLINE_KEY_LINE, '');
 export const ARTIFACT_SHA = '450c704c96bb4ac608ee0ffee9b4ea41cec7e02eafad144aeb63a468b903854d';
 /** Skopíruje artifact/ do stromu `t` (kópia stromu na build v testoch; originál sa nemutuje). */
 export function copyArtifact(t) {

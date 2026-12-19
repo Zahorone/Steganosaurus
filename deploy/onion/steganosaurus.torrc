@@ -1,17 +1,17 @@
 # Onion služba steganosaurus.org (krok O1). Na serveri: /etc/tor/torrc.d/steganosaurus.conf (root 644), načíta ho riadok
-# „%include /etc/tor/torrc.d/*.conf“ v /etc/tor/torrc. Inštaluje vlastník podľa README.md (Deployment).
+# „%include /etc/tor/torrc.d/*.conf“ v /etc/tor/torrc.
 # Bez Log: platí predvolené nastavenie balíka Ubuntu (Log notice syslog → journal, bez adries klientov); debug sa nikdy nezapína.
 
 # Tor slúži iba ako onion služba – žiadny SOCKS proxy (inak by počúval na 127.0.0.1:9050).
 SocksPort 0
 
-# Kľúč a adresa (hostname) – tor ich pri prvom štarte vygeneruje sám (náhodná adresa v3). Záloha: README, časť d).
+# Kľúč a adresa (hostname) – tor ich pri prvom štarte vygeneruje sám (náhodná adresa v3). Kľúč zálohujte mimo servera.
 HiddenServiceDir /var/lib/tor/steganosaurus/
 # Port 80 onion adresy → web (server „onion“ v deploy/nginx.conf, Docker publikuje iba na 127.0.0.1:8082).
 HiddenServicePort 80 127.0.0.1:8082
 
 # Ochrana pred DoS na úvodných bodoch (tor ≥ 0.4.2; platí pre službu vyššie, preto až za HiddenServiceDir).
 HiddenServiceEnableIntroDoSDefense 1
-# Proof-of-work pri preťažení (tor ≥ 0.4.8, iba ak je zostavený s modulom pow – README, časť a) `tor --list-modules`).
-# Ak modul chýba, README, časť b) tento riadok pred overením konfigurácie odstráni.
+# Proof-of-work pri preťažení (tor ≥ 0.4.8, iba ak je zostavený s modulom pow – `tor --list-modules`).
+# Ak modul chýba, tento riadok pred overením konfigurácie odstráňte.
 HiddenServicePoWDefensesEnabled 1

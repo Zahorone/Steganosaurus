@@ -35,6 +35,7 @@
   "ui.footer.noRecompress": "画像を再圧縮するサービス（Messenger、WhatsAppなど）では送らず、ファイルとして送ってください。",
   "ui.footer.privacy": "パスワードもファイルも送信しません。SG1形式 · Argon2id · AES-256-GCM。",
   "ui.footer.buildMark": "Steganosaurus web {version}",
+  "ui.footer.offlineVerify": "ファイルが本物か SHA-256 で確認：",
   "fmt.decimal": ".",
   "fmt.group": ",",
   "msg.image16bit": "チャンネルあたり16ビットの画像です。出力は8ビットPNGになり、色がわずかに変わります。",

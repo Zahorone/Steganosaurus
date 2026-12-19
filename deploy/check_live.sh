@@ -12,7 +12,7 @@
 # beží iba proti tomuto počítaču (127.0.0.1, localhost, *.localhost alebo CHECK_RESOLVE na 127.0.0.1).
 # Výstup: PASS/FAIL na riadok; nenulový výstup pri akejkoľvek chybe. Počty nemení (nikdy nepošle op=extract).
 # Časť kontrol zámerne vyvolá 4xx (404, 405, 400, 413); vstupný server ich zapíše a fail2ban počíta (maxretry 20 za 10 min).
-# Skript na konci vypíše, koľko 4xx dostal; pri viac behoch za sebou pozri README.md (Deployment) (fail2ban pri teste náhľadu).
+# Skript na konci vypíše, koľko 4xx dostal; veľa 4xx za sebou môže fail2ban vstupného servera dočasne zablokovať.
 # Prístup s Access Listom (test.example.org): CHECK_NETRC=/cesta/k/netrc bash deploy/check_live.sh https://test.example.org
 #   `netrc` je súbor MIMO projektu (chmod 600) s riadkom `machine test.example.org login <meno> password <heslo>`; heslo sa nikdy nedáva
 #   do argumentov, prostredia ani výpisu skriptu (curl ho číta zo súboru). S CHECK_NETRC je povolené iba https (výnimka: 127.0.0.1/localhost).

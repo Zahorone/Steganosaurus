@@ -35,6 +35,7 @@
   "ui.footer.noRecompress": "不要通过会重新压缩图片的服务（Messenger、WhatsApp…）发送图片，请以文件形式发送。",
   "ui.footer.privacy": "密码和文件都不会被发送到任何地方。SG1 格式 · Argon2id · AES-256-GCM。",
   "ui.footer.buildMark": "Steganosaurus web {version}",
+  "ui.footer.offlineVerify": "核对文件真伪：SHA-256 见",
   "fmt.decimal": ".",
   "fmt.group": ",",
   "msg.image16bit": "该图片每个通道为 16 位。输出将是 8 位 PNG（颜色会略有变化）。",

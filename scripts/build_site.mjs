@@ -11,14 +11,20 @@
 // projektu – vždy tento súbor, nie TARGET_ENV (ONION_HOST je iba v režime edge; site/ tak nezávisí od zvoleného cieľa
 // a kontrolný build v deploy.sh číta ten istý súbor). SITE_ONION_HOST (pre testy; aj prázdne) súbor nahradí.
 // Prázdne/chýbajúce ONION_HOST alebo chýbajúci súbor → riadok sa nevygeneruje; neplatná hodnota → chyba buildu.
+// Krok G1: odkaz „GitHub“ v pätičke (route.github) a na Kontakte sekcia Offline verzia so SHA-256 offline súboru
+// <APP_DIR>/dist/steganosaurus-offline.html, ktoré build vypočíta zo súboru (nikdy ručne). Chýbajúci súbor alebo súbor,
+// ktorý nie je offline variant (bez riadku id="offline-verify", so connect-src alebo fetch) → chyba buildu.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, renameSync, existsSync, copyFileSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = resolve(ROOT, process.env.SITE_OUT || 'site');
 const WEB = resolve(ROOT, process.env.SITE_WEB || 'web');
 const APP = resolve(ROOT, process.env.SITE_APP || join(process.env.APP_DIR || '../SteganosaurusWeb', 'dist/steganosaurus-web.html'));
+const OFFLINE = resolve(ROOT, join(process.env.APP_DIR || '../SteganosaurusWeb', 'dist/steganosaurus-offline.html'));
+const GITHUB = 'https://github.com/Zahorone/Steganosaurus';
 const NGINX = resolve(ROOT, process.env.SITE_NGINX || 'deploy/nginx.conf');
 const MODE = process.env.BUILD_LANGS || 'live';
 const ORIGIN = 'https://steganosaurus.org';
@@ -58,6 +64,18 @@ const SECURITY = '/.well-known/security.txt';
 const HOME_SK = '/?lang=sk';
 const NGINX_BEGIN = '    # BEGIN jazyky';
 const NGINX_END = '    # END jazyky';
+
+/** G1: SHA-256 offline súboru (hex). Súbor musí byť offline variant aplikácie: práve raz riadok overenia v päte,
+ *  CSP bez connect-src a žiadny fetch – inak by Kontakt zverejnil SHA iného súboru. */
+function offlineSha() {
+  if (!existsSync(OFFLINE) || !statSync(OFFLINE).isFile()) fail(`chýba offline súbor ${OFFLINE} (TARGET=offline bash scripts/build_app_page.sh v priečinku aplikácie)`);
+  const b = readFileSync(OFFLINE), t = b.toString('utf8');
+  const csp = [...t.matchAll(/<meta http-equiv="Content-Security-Policy" content="([^"]*)">/g)];
+  if (t.split('<div id="offline-verify">').length !== 2 || csp.length !== 1 || /connect-src/.test(csp[0][1]) || /fetch/.test(t)) {
+    fail(`${OFFLINE} nie je offline variant aplikácie (riadok offline-verify, CSP bez connect-src, bez fetch)`);
+  }
+  return createHash('sha256').update(b).digest('hex');
+}
 
 /** ONION_HOST: SITE_ONION_HOST, inak posledný riadok ONION_HOST= v deploy/target.env (ako _common.sh); '' = bez riadku. */
 function loadOnion() {
@@ -127,6 +145,7 @@ function build(tmp) {
   const BUILT = LANGS.filter((l) => MODE === 'all' || l.live);
   const CODES = BUILT.map((l) => l.code);
   const ONION = loadOnion();
+  const OFFLINE_SHA = offlineSha();
 
   // --- nginx: generovaná časť musí zodpovedať langs.json (všetky jazyky) ---
   {
@@ -186,6 +205,8 @@ function build(tmp) {
     'route.app': `/app/?lang=${lang}`,
     'route.security': SECURITY,
     'route.privacyEn': pathOf(PAGES[1], 'en'),
+    'route.github': GITHUB,
+    'route.releases': `${GITHUB}/releases`,
   });
   const pageHref = (page, lang) => (page.id === 'home' && lang === 'sk' ? HOME_SK : pathOf(page, lang));
 
@@ -229,7 +250,7 @@ function build(tmp) {
   for (const page of PAGES) {
     for (const lang of CODES) {
       const path = pathOf(page, lang);
-      const vars = { ...routes(lang), lang, locale: langOf(lang).locale, html_dir: htmlDir(lang), lang_switch: langSwitch(page, lang) };
+      const vars = { ...routes(lang), lang, locale: langOf(lang).locale, html_dir: htmlDir(lang), lang_switch: langSwitch(page, lang), offline_sha: OFFLINE_SHA };
       for (const p of PAGES) vars[`cur.${p.id}`] = p.id === page.id ? ' aria-current="page"' : '';
       const what = `${page.id}/${lang}`;
       vars.contact_reply = translated(lang) && page.id === 'contact' ? `\n<p>${esc(textOf(lang, 'contact.replyLanguages'))}</p>` : '';

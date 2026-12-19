@@ -35,6 +35,7 @@
   "ui.footer.noRecompress": "Obrázok neposielajte cez služby, ktoré ho prekomprimujú (Messenger, WhatsApp…). Pošlite ho ako súbor.",
   "ui.footer.privacy": "Heslo ani súbory sa nikam neodosielajú. Formát SG1 · Argon2id · AES-256-GCM.",
   "ui.footer.buildMark": "Steganosaurus web {version}",
+  "ui.footer.offlineVerify": "Overte pravosť súboru: SHA-256 na",
   "fmt.decimal": ",",
   "fmt.group": " ",
   "msg.image16bit": "Obrázok má 16 bitov na kanál. Výstup bude 8-bitový PNG (farby sa nepatrne zmenia).",

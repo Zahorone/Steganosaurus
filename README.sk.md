@@ -27,7 +27,7 @@ Technické podrobnosti:
 
 Všetko ostatné je pre oba režimy rovnaké: náhodná soľ 16 B; z výstupu Argon2id sa cez HKDF-SHA256 odvodia samostatné
 kľúče na šifrovanie, permutáciu slotov a dĺžku; AES-256-GCM s rozmermi obrázka ako pridruženými dátami; vkladanie do LSB.
-Režim sa do obrázka nezapisuje (bez kľúča je viditeľná iba soľ), preto výber na počítači a tablete (iPad) skúša oba
+Režim sa do obrázka nezapisuje (bez kľúča je viditeľná iba soľ), preto výber na počítači a väčšine iPadov skúša oba
 režimy, najprv iPhone / iPad; na telefóne iba režim iPhone / iPad. Argon2id beží ako WebAssembly (`app/build/argon2.wasm`,
 zostavené z `third_party/argon2`), ostatné cez Web Crypto API prehliadača.
 
@@ -46,7 +46,8 @@ Vlastný build z čistého klonu:
 
 ```
 bash build.sh app                  # → app/dist/steganosaurus-web.html a jeho SHA-256
-shasum -a 256 -c SHA256SUMS.txt    # stránka aplikácie a argon2.wasm
+bash build.sh offline              # → app/dist/steganosaurus-offline.html (pozri Offline verzia)
+shasum -a 256 -c SHA256SUMS.txt    # stránka aplikácie, offline súbor a argon2.wasm
 ```
 
 `build.sh app` potrebuje iba `bash`, `node` a bežné nástroje macOS (`shasum`, `base64`, `awk`, `stat`). Skripty buildu
@@ -62,18 +63,42 @@ git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
 Otestované 2026-12-19: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0 (clang-2100.5.3.3), Homebrew LLD 23.1.7,
 Homebrew wasi-libc 34, Node.js v26.15.0. Stránka aplikácie aj `argon2.wasm` boli bajtovo zhodné so zverejnenými.
 
+## Offline verzia
+
+Aplikácia je aj ako jeden súbor HTML, `steganosaurus-offline.html`, priložený k
+[vydaniam (Releases)](https://github.com/Zahorone/Steganosaurus/releases) tohto repozitára. Stiahnite ho a otvorte
+v prehliadači priamo z disku: netreba internet, server ani inštaláciu a dá sa ďalej poslať ako každý iný súbor. Je to tá
+istá aplikácia ako https://steganosaurus.org/app/, ibaže sa nikam nepripája (jej Content-Security-Policy nemá
+`connect-src`, takže počítadlo stiahnutí sa neodosiela) a v päte odkazuje na web a na tento repozitár.
+
+Upravenú kópiu môže ďalej poslať ktokoľvek, preto súbor pred použitím overte. Jeho SHA-256 musí byť rovnaké ako vo
+vydaní, v `SHA256SUMS.txt` a na stránke Kontakt https://steganosaurus.org/kontakt/:
+
+```
+shasum -a 256 steganosaurus-offline.html     # Linux: sha256sum; Windows: certutil -hashfile steganosaurus-offline.html SHA256
+```
+
+Očakávaná hodnota: `e599ec4586e58083773d579ca935710aa6d8648357c407c79f4f0ead3f1f09ac`. Súbor je výstup buildu a v gite nie je; postavte ho príkazom
+`bash build.sh offline` a porovnajte.
+
+Obmedzenia:
+
+- Režim Počítač potrebuje veľa pamäte (Argon2id s 2 GiB); na slabých telefónoch funguje iba režim iPhone / iPad.
+- Na iPhone sa súbor HTML otvorený z aplikácie Súbory nespustí; tam použite https://steganosaurus.org.
+
 ## Build a testy
 
 ```
 bash build.sh app     # stránka aplikácie (app/dist/)
+bash build.sh offline # offline súbor (app/dist/steganosaurus-offline.html)
 bash build.sh site    # web okolo aplikácie (site/: úvod, súkromie, kontakt, 404 vo všetkých jazykoch)
 bash build.sh test    # node --test v app/ a v koreni repozitára
 ```
 
 Stačí Node.js – bez balíkov, bez `npm install`. V repozitári sú testy, ktoré bežia bez súkromných častí projektu.
 Nie sú tu: testy nezverejneného variantu aplikácie, testy, ktoré potrebujú testovacie vektory a pomocné
-programy (nezverejneného) jadra Mac/iPhone, a testy servera a nasadenia v Dockeri. Dva zahrnuté testy sa preskočia,
-lebo potrebujú súkromný cieľ nasadenia.
+programy (nezverejneného) jadra Mac/iPhone, a testy servera a nasadenia v Dockeri. Štyri zahrnuté testy sa preskočia:
+tri potrebujú súkromný cieľ nasadenia, jeden nezverejnený variant aplikácie.
 
 ## Štruktúra
 

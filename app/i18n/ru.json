@@ -35,6 +35,7 @@
   "ui.footer.noRecompress": "Не отправляйте изображение через сервисы, которые его пережимают (Messenger, WhatsApp…). Отправляйте его как файл.",
   "ui.footer.privacy": "Ни пароль, ни файлы никуда не отправляются. Формат SG1 · Argon2id · AES-256-GCM.",
   "ui.footer.buildMark": "Steganosaurus web {version}",
+  "ui.footer.offlineVerify": "Проверьте подлинность файла: SHA-256 на",
   "fmt.decimal": ",",
   "fmt.group": " ",
   "msg.image16bit": "В изображении 16 бит на канал. Результатом будет 8-битный PNG (цвета немного изменятся).",

@@ -35,6 +35,7 @@
   "ui.footer.noRecompress": "تصویر را از طریق سرویس‌هایی که آن را دوباره فشرده می‌کنند (Messenger، WhatsApp…) نفرستید. آن را به‌صورت فایل بفرستید.",
   "ui.footer.privacy": "نه رمز عبور و نه فایل‌ها به هیچ جا ارسال نمی‌شوند. قالب SG1 · Argon2id · AES-256-GCM.",
   "ui.footer.buildMark": "Steganosaurus web {version}",
+  "ui.footer.offlineVerify": "اصالت فایل را با SHA-256 بررسی کنید:",
   "fmt.decimal": ".",
   "fmt.group": ",",
   "msg.image16bit": "این تصویر در هر کانال 16 بیت دارد. خروجی یک PNG هشت‌بیتی خواهد بود (رنگ‌ها کمی تغییر می‌کنند).",

@@ -109,6 +109,9 @@ export function checkSite(dir, appSha = sha(readFileSync(DIST_APP))) {
       if (url.startsWith('https://')) {
         // T2: jediný iný povolený externý odkaz = stiahnutie Tor Browsera v riadku onion pätičky (presná adresa).
         if (tag === 'a' && url === 'https://www.torproject.org/download/') continue;
+        // G1: odkaz „GitHub“ v pätičke (repozitár) a na Kontakte stiahnutie offline súboru (Releases) – presné adresy.
+        if (tag === 'a' && url === 'https://github.com/Zahorone/Steganosaurus') continue;
+        if (tag === 'a' && url === 'https://github.com/Zahorone/Steganosaurus/releases' && /(^|\/)(kontakt|contact)\/index\.html$/.test(f)) continue;
         const ok = tag === 'link' && /rel="(canonical|alternate)"/.test(whole) && url.startsWith(`${ORIGIN}/`);
         if (!ok) bad.push(`${f}: nepovolený externý odkaz ${url}`);
         else {
