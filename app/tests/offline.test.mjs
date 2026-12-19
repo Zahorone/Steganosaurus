@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { root, sha256hex, scriptText, RUN_SCRIPTS, cspHash, expectedWebCsp, ARTIFACT_SHA, LANGS_FILE, webI18nText } from './helpers.mjs';
 
 const BUILD = join(root, 'scripts/build_app_page.sh');
-const WEB_SHA = 'be3c681d38125653d281175ba280b021439abac97e256d3893ef081806c3332b';   // /app/ naostro a na GitHube (08)
+const WEB_SHA = '237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8';   // /app/ od kroku Org P1 (Pre X); predtým be3c681d…332b (08–S1)
 const SITE = 'https://steganosaurus.org', REPO = 'https://github.com/Zahorone/Steganosaurus';
 const VERIFY_LINE = `  <div id="offline-verify"><span data-i18n="ui.footer.offlineVerify"></span> <a href="${SITE}" target="_blank" rel="noopener noreferrer">steganosaurus.org</a> · <a href="${REPO}" target="_blank" rel="noopener noreferrer">GitHub</a></div>`;
 const DL_LINE = '        download(X, p.filename, bytes);';
@@ -55,7 +55,7 @@ test('G1 offline: čerstvý build = dist/steganosaurus-offline.html; .csp.txt sa
   assert.ok(offBytes.length < 16 * 1024 * 1024);
 });
 
-test('G1 web bajtovo bez zmeny (be3c681d…332b); web bez kľúčov ui.footer.offline*', () => {
+test('G1 web bajtovo = P1 (237fc6bf…a5c8); web bez kľúčov ui.footer.offline*', () => {
   assert.equal(sha256hex(Buffer.from(web)), WEB_SHA, 'čerstvý web');
   assert.equal(sha256hex(readFileSync(join(root, 'dist/steganosaurus-web.html'))), WEB_SHA, 'dist web');
   assert.equal(count(web, 'offline'), 0);

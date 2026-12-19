@@ -1,0 +1,487 @@
+// Krok Org P1: voľba „Pre X (900 × 900)“ pri vkladaní a hláška pri výbere z JPEG (TARGET=web / offline).
+//   A. image.js: fitSize (rozmery zo zadania), downscaleRGBA (priemerovanie plôch, determinizmus, priehľadnosť bez
+//      tmavých okrajov, pevný odtlačok výstupu).
+//   B. Worker (zdroj presne ako ho skladá stránka, node:worker_threads): fitX → kapacita = výpočet SG1, vloženie
+//      zmenšeného → výber OK, výstup PNG; odmietnutia (≤ 900 × 900, šedý, JPEG); výber z JPEG = jpegNotSupported.
+//      Argon2id je v teste malý (zástupný KDF) – produkčný 2 GiB ani 256 MiB sa nespúšťa.
+//   C. UI na falošnom DOM (kópia zjednodušeného harnessu z mobil-web.test.mjs): políčko iba pri obrázku > 900 px,
+//      predvolene vypnuté, nápoveda iba pri zapnutí, vkladá sa zmenšený obrázok, vypnutie vráti pôvodný; JPEG pri
+//      výbere = msg.jpegNoData, pri vkladaní ostáva msg.jpegNotSupported.
+//   D. Texty: nové kľúče v 7 jazykoch, „X“ sa neprekladá, msg.deviceMobile preč, nič sa neukladá.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { Worker } from 'node:worker_threads';
+import vm from 'node:vm';
+import { root, makeRaster, randomData, scriptText, sha256hex } from './helpers.mjs';
+import { encodePNG, loadImage, fitSize, downscaleRGBA } from '../src/image.js';
+import * as SG1 from '../src/sg1.js';
+
+const BUILD = join(root, 'scripts/build_app_page.sh');
+const LANGS = ['sk', 'en', 'de', 'ru', 'zh', 'ja', 'fa'];
+const DICT = Object.fromEntries(LANGS.map((l) => [l, JSON.parse(readFileSync(join(root, 'i18n', l + '.json'), 'utf8'))]));
+const SK = DICT.sk, EN = DICT.en;
+const blockOf = (html, id) => scriptText(html, id).replace(/^\n/, '');
+const build = (env) => spawnSync('bash', [BUILD], { env: { ...process.env, ...env }, encoding: 'utf8' });
+const ab = (u) => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
+const u8 = (v) => new Uint8Array(v);
+
+let work, web, off;
+before(() => {
+  work = mkdtempSync(join(tmpdir(), 'sg-p1-'));
+  const w = build({ TARGET: 'web', OUT: join(work, 'web.html') });
+  assert.equal(w.status, 0, 'build web: ' + w.stderr);
+  web = readFileSync(join(work, 'web.html'), 'utf8');
+  const o = build({ TARGET: 'offline', OUT: join(work, 'off.html') });
+  assert.equal(o.status, 0, 'build offline: ' + o.stderr);
+  off = readFileSync(join(work, 'off.html'), 'utf8');
+});
+after(() => { if (work) rmSync(work, { recursive: true, force: true }); });
+
+/* ==================================================================== A. image.js */
+test('A1 fitSize: rozmery zo zadania, pomer strán, nikdy nezväčšuje', () => {
+  const cases = [[4032, 3024, 900, 675], [1000, 400, 900, 360], [400, 2000, 180, 900], [900, 900, 900, 900], [899, 1200, 674, 900],
+    [1200, 899, 900, 674], [901, 900, 900, 899], [3000, 3000, 900, 900], [100, 50, 100, 50], [5000, 1, 900, 1], [1, 5000, 1, 900]];
+  for (const [w, h, tw, th] of cases) assert.deepEqual(fitSize(w, h, 900), { width: tw, height: th }, `${w}×${h}`);
+  for (const bad of [[0, 5, 900], [5, -1, 900], [1.5, 5, 900], [5, 5, 0], ['5', 5, 900]]) {
+    assert.throws(() => fitSize(...bad), (e) => e.code === 'param', JSON.stringify(bad));
+  }
+});
+
+test('A2 downscaleRGBA: presný priemer plôch (aj necelý pomer), jednofarebný obrázok ostane presne rovnaký', () => {
+  // 4 × 1 → 2 × 1: priemer dvojíc.
+  const r = new Uint8Array([10, 20, 30, 255, 30, 40, 50, 255, 0, 0, 0, 255, 255, 255, 255, 255]);
+  assert.deepEqual([...downscaleRGBA(r, 4, 1, 2, 1)], [20, 30, 40, 255, 128, 128, 128, 255]);
+  // 3 × 1 → 2 × 1: cieľ 0 = (p0·2 + p1·1) / 3, cieľ 1 = (p1·1 + p2·2) / 3.
+  const r3 = new Uint8Array([0, 0, 0, 255, 90, 90, 90, 255, 180, 180, 180, 255]);
+  assert.deepEqual([...downscaleRGBA(r3, 3, 1, 2, 1)], [30, 30, 30, 255, 150, 150, 150, 255]);
+  // Jednofarebný 1001 × 777 → 900 × 698: každá zložka presne rovnaká.
+  const { width, height } = fitSize(1001, 777, 900);
+  const one = new Uint8Array(1001 * 777 * 4);
+  for (let i = 0; i < one.length; i += 4) one.set([201, 7, 99, 255], i);
+  const out = downscaleRGBA(one, 1001, 777, width, height);
+  assert.equal(out.length, width * height * 4);
+  for (let i = 0; i < out.length; i += 4) assert.deepEqual([out[i], out[i + 1], out[i + 2], out[i + 3]], [201, 7, 99, 255]);
+  assert.throws(() => downscaleRGBA(one, 1001, 777, 1002, 777), (e) => e.code === 'param', 'nezväčšuje');
+  assert.throws(() => downscaleRGBA(one, 1001, 776, 900, 600), (e) => e.code === 'param', 'dĺžka rgba');
+});
+
+test('A3 downscaleRGBA: determinizmus – rovnaký vstup = rovnaké bajty, pevný odtlačok (aj PNG)', async () => {
+  const src = makeRaster(1237, 911, 41, (x, y) => ((x * 7 + y * 13) % 5 === 0 ? 0 : (x + y) % 256));
+  const d = fitSize(1237, 911, 900);
+  const a = downscaleRGBA(src.rgba, 1237, 911, d.width, d.height);
+  const b = downscaleRGBA(src.rgba.slice(), 1237, 911, d.width, d.height);
+  assert.deepEqual(d, { width: 900, height: 663 });
+  assert.equal(sha256hex(a), sha256hex(b));
+  // Odtlačok výpočtu (celé čísla, jedno zaokrúhlenie): zmena algoritmu musí zmeniť tento test.
+  assert.equal(sha256hex(a), '2e3edebea91fc4f5f9e1a7b718bed6e70b622b20d16b38fe93445a705807b908');
+  const p1 = await encodePNG(a, d.width, d.height), p2 = await encodePNG(b, d.width, d.height);
+  assert.equal(sha256hex(p1), sha256hex(p2), 'PNG z rovnakých pixelov = rovnaké bajty');
+  const back = await loadImage(p1);
+  assert.equal(sha256hex(back.rgba), sha256hex(a), 'PNG je bezstratové');
+});
+
+test('A4 priehľadnosť: premultiplikovane – priehľadné čierne body nestmavia okraj, úplne priehľadné = 0', () => {
+  // 1200 × 1200: ľavých 601 stĺpcov nepriehľadná červená (hranica mimo mriežky cieľa), pravá polovica úplne priehľadná ČIERNA (rgb 0) → 900 × 900.
+  const w = 1200, h = 1200, s = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) s.set(x < 601 ? [255, 0, 0, 255] : [0, 0, 0, 0], (y * w + x) * 4);
+  const o = downscaleRGBA(s, w, h, 900, 900);
+  let partial = 0;
+  for (let i = 0; i < o.length; i += 4) {
+    const a = o[i + 3];
+    if (a === 0) { assert.deepEqual([o[i], o[i + 1], o[i + 2]], [0, 0, 0]); continue; }
+    if (a < 255) partial++;
+    assert.deepEqual([o[i], o[i + 1], o[i + 2]], [255, 0, 0], 'okrajový bod ostane červený (nie tmavší) pri alfe ' + a);
+  }
+  assert.ok(partial > 0, 'okraj má čiastočnú alfu');
+  // Biela s alfou 255 a priehľadná čierna 1:1 → biela s alfou 128 (nie šedá 128, 128, 128).
+  assert.deepEqual([...downscaleRGBA(new Uint8Array([255, 255, 255, 255, 0, 0, 0, 0]), 2, 1, 1, 1)], [255, 255, 255, 128]);
+});
+
+/* ==================================================================== B. Worker */
+const SMALL = { full: { m: 256, t: 1, p: 4 }, mobile: { m: 128, t: 1, p: 4 } };
+/** Zástupný KDF: 2 GiB aj 256 MiB sa nahradia malými rôznymi parametrami (nič veľké sa nepočíta). */
+function kdfStub() {
+  return `(function () {
+  const K = globalThis.SteganosaurusKDF;
+  globalThis.SteganosaurusKDF = Object.freeze(Object.assign({}, K, { master: function (pw, salt, p) {
+    if (p.m === 2097152) p = ${JSON.stringify(SMALL.full)};
+    else if (p.m === 262144) p = ${JSON.stringify(SMALL.mobile)};
+    else throw new Error('test: neočakávané parametre');
+    return K.master(pw, salt, p);
+  } }));
+})();`;
+}
+function workerSource(html) {
+  const ctx = vm.createContext({});
+  vm.runInContext(blockOf(html, 'loader-src'), ctx);
+  const bundle = ctx.SGLoader.bundle({ image: blockOf(html, 'mod-image'), sg1: blockOf(html, 'mod-sg1'), steg: blockOf(html, 'mod-steg') });
+  return [blockOf(html, 'kdf-src'), kdfStub(), bundle, blockOf(html, 'page-data'), blockOf(html, 'app-worker'), blockOf(html, 'worker-glue')].join('\n');
+}
+function startWorker(src) {
+  const shim = "const { parentPort } = require('node:worker_threads');\n" +
+    'globalThis.self = globalThis;\nglobalThis.postMessage = (m, t) => parentPort.postMessage(m, t);\n' +
+    "parentPort.on('message', (d) => self.onmessage({ data: d }));\n";
+  const w = new Worker(shim + src, { eval: true });
+  let seq = 0;
+  const pending = new Map();
+  w.on('message', (m) => {
+    if (Object.hasOwn(m, 'progress')) return;
+    const p = pending.get(m.id);
+    pending.delete(m.id); m.ok ? p.resolve(m.result) : p.reject(m.error);
+  });
+  w.on('error', (e) => { for (const [, p] of pending) p.reject(e); });
+  return {
+    call: (cmd, payload = {}) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject }); w.postMessage({ id, cmd, ...payload }); }),
+    stop: () => w.terminate(),
+  };
+}
+async function rejects(p) { try { await p; } catch (e) { return e; } assert.fail('prešlo bez chyby'); }
+
+test('B1 worker fitX: 1200 × 1000 → 900 × 750, pixely = downscaleRGBA, kapacita = SG1.capacity zo slotov zmenšeného', async () => {
+  for (const html of [web, off]) {
+    const W = startWorker(workerSource(html));
+    try {
+      await W.call('init', { device: 'desktop' });
+      const src = makeRaster(1200, 1000, 5);
+      const png = await encodePNG(src.rgba, 1200, 1000);
+      const r = await W.call('fitX', { image: ab(png) });
+      assert.deepEqual([r.width, r.height, r.wasReduced], [900, 750, false]);
+      const back = await loadImage(u8(r.png));
+      assert.deepEqual([back.width, back.height], [900, 750]);
+      const want = downscaleRGBA(src.rgba, 1200, 1000, 900, 750);
+      assert.equal(sha256hex(back.rgba), sha256hex(want), 'Worker = image.downscaleRGBA (rovnaká cesta)');
+      assert.equal(r.slotCount, SG1.slots(want));
+      const c = await W.call('capacity', { slotCount: r.slotCount, name: '' });
+      assert.equal(c.capacity, SG1.capacity(SG1.slots(want), 0));
+      // Determinizmus cez Worker: druhé volanie = rovnaké bajty PNG.
+      const r2 = await W.call('fitX', { image: ab(png) });
+      assert.equal(sha256hex(u8(r2.png)), sha256hex(u8(r.png)));
+    } finally { await W.stop(); }
+  }
+});
+
+test('B2 kapacita pri 900 × 900 (nepriehľadný) = výpočet SG1 ≈ 296 KiB', async () => {
+  const W = startWorker(workerSource(web));
+  try {
+    await W.call('init', { device: 'desktop' });
+    const src = makeRaster(1800, 1800, 9);
+    const r = await W.call('fitX', { image: ab(await encodePNG(src.rgba, 1800, 1800)) });
+    assert.deepEqual([r.width, r.height, r.slotCount], [900, 900, 900 * 900 * 3]);
+    const c = await W.call('capacity', { slotCount: r.slotCount, name: '' });
+    assert.equal(c.capacity, SG1.capacity(900 * 900 * 3, 0));
+    assert.ok(c.capacity > 295 * 1024 && c.capacity < 298 * 1024, String(c.capacity));
+  } finally { await W.stop(); }
+});
+
+test('B3 okruh: Pre X (4032 × 3024 → 900 × 675) → vloženie → výber OK; výstup PNG 900 × 675', async () => {
+  const W = startWorker(workerSource(web));
+  try {
+    await W.call('init', { device: 'desktop' });
+    const src = makeRaster(4032, 3024, 3);
+    const fit = await W.call('fitX', { image: ab(await encodePNG(src.rgba, 4032, 3024)) });
+    assert.deepEqual([fit.width, fit.height], [900, 675]);
+    const data = randomData(150000, 'P1');
+    for (const profile of ['full', 'mobile']) {
+      const e = await W.call('embed', { data: ab(data), name: 'tajne.pdf', image: fit.png.slice(0), password: 'heslo', profile });
+      const png = u8(e.png);
+      assert.deepEqual([...png.subarray(0, 8)], [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], 'výstup PNG');
+      const img = await loadImage(png);
+      assert.deepEqual([img.width, img.height], [900, 675]);
+      const x = await W.call('extract', { image: ab(png), password: 'heslo', profiles: ['mobile', 'full'] });
+      assert.equal(x.name, 'tajne.pdf'); assert.equal(x.profile, profile);
+      assert.equal(sha256hex(u8(x.data)), sha256hex(data));
+    }
+  } finally { await W.stop(); }
+});
+
+test('B4 worker fitX: ≤ 900 × 900 = param; šedý a paleta odmietnuté ako pri vkladaní; JPEG = jpegNotSupported', async () => {
+  const W = startWorker(workerSource(web));
+  try {
+    await W.call('init', { device: 'desktop' });
+    for (const [w, h] of [[900, 900], [64, 48], [900, 10]]) {
+      const r = makeRaster(w, h, 2);
+      assert.deepEqual(await rejects(W.call('fitX', { image: ab(await encodePNG(r.rgba, w, h)) })), { code: 'param' }, `${w}×${h}`);
+    }
+    const gray = new Uint8Array(1000 * 950 * 4);
+    for (let i = 0; i < gray.length; i += 4) { const v = (i >> 4) & 255; gray.set([v, v, v, 255], i); }
+    assert.deepEqual(await rejects(W.call('fitX', { image: ab(await encodePNG(gray, 1000, 950)) })), { code: 'unsupportedGrayOrPalette' });
+    const jpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0, 0, 16, 0x4A, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+    assert.deepEqual(await rejects(W.call('fitX', { image: ab(jpeg) })), { code: 'jpegNotSupported' });
+    // Výber z JPEG: chyba z čítania obrázka, ešte pred Argon2id → UI ukáže msg.jpegNoData.
+    assert.deepEqual(await rejects(W.call('extract', { image: ab(jpeg), password: 'x', profiles: ['mobile', 'full'] })), { code: 'jpegNotSupported' });
+  } finally { await W.stop(); }
+});
+
+/* ==================================================================== C. UI (falošný DOM) */
+class El {
+  constructor(doc, tag, id) {
+    this.doc = doc; this.tagName = tag; this.id = id || ''; this.children = []; this._text = ''; this.value = ''; this.hidden = false;
+    this.disabled = false; this.attrs = {}; this.listeners = {}; this.className = ''; this.tabIndex = 0; this.files = null;
+    this.parentElement = null;
+    this.classList = { set: new Set(), toggle(c, on) { (on === undefined ? !this.set.has(c) : on) ? this.set.add(c) : this.set.delete(c); },
+      add(c) { this.set.add(c); }, remove(c) { this.set.delete(c); }, contains(c) { return this.set.has(c); } };
+  }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(' '); }
+  set textContent(v) { this._text = String(v); this.children = []; }
+  get firstChild() { return this.children[0] || null; }
+  appendChild(c) { this.children.push(c); c.parentElement = this; return c; }
+  append(...cs) { for (const c of cs) this.appendChild(c); }
+  remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((c) => c !== this); }
+  insertBefore(c, ref) { if (c.parentElement) c.remove(); const i = this.children.indexOf(ref); if (i < 0) this.children.push(c); else this.children.splice(i, 0, c); c.parentElement = this; return c; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); }
+  focus() { this.doc.activeElement = this; }
+  click() { if (this.onclick) return this.onclick({}); }
+  dispatch(t, ev = {}) { ev.preventDefault = () => {}; ev.stopPropagation = () => {}; for (const f of this.listeners[t] || []) f(ev); }
+  all() { return [this, ...this.children.flatMap((c) => c.all())]; }
+}
+const SCRIPTS = ['kdf-src', 'mod-image', 'mod-sg1', 'mod-steg', 'loader-src', 'page-data', 'app-util', 'app-worker', 'worker-glue',
+  ...LANGS.map((l) => 'i18n-' + l), 'i18n-langs'];
+function makeDoc(html) {
+  const d = { els: new Map(), list: [], anchors: [], activeElement: null };
+  const body = html.slice(html.indexOf('<body>'), html.indexOf('<script id=')).replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<!--[\s\S]*?-->/g, '');
+  for (const m of body.matchAll(/<(\w+)(\s[^>]*)?>([^<]*)/g)) {
+    if (m[1] === 'body') continue;
+    const attrs = m[2] || '';
+    const id = (attrs.match(/\sid="([\w-]+)"/) || [])[1];
+    const e = new El(d, m[1].toUpperCase(), id);
+    e._text = m[3].trim();
+    if (/\shidden[\s>]|\shidden$/.test(attrs)) e.hidden = true;
+    if (/\sdisabled(\s|$)/.test(attrs)) e.disabled = true;
+    if (/\schecked(\s|$)/.test(attrs)) e.checked = true;
+    else if (/\stype="(radio|checkbox)"/.test(attrs)) e.checked = false;
+    for (const a of attrs.matchAll(/\s([\w-]+)="([^"]*)"/g)) if (a[1] !== 'id' && a[1] !== 'class') e.attrs[a[1]] = a[2];
+    e.className = (attrs.match(/\sclass="([^"]*)"/) || [])[1] || '';
+    d.list.push(e);
+    if (id) d.els.set(id, e);
+  }
+  for (const id of SCRIPTS) if (html.includes(`<script id="${id}"`)) { const e = new El(d, 'SCRIPT', id); e._text = scriptText(html, id); d.els.set(id, e); }
+  d.els.get('tab-embed').parentElement = new El(d, 'DIV', 'tablist');
+  d.documentElement = new El(d, 'HTML');
+  Object.assign(d, {
+    getElementById: (id) => d.els.get(id) || null,
+    createElement: (t) => { const e = new El(d, t.toUpperCase()); if (t === 'a') d.anchors.push(e); return e; },
+    querySelectorAll: (sel) => {
+      const m = /^\[(data-i18n(?:-aria-label)?)\]$/.exec(sel);
+      if (m) return d.list.filter((e) => m[1] in e.attrs);
+      if (sel === 'input, .slot .btn, .tabs button') return d.list.filter((e) => e.tagName === 'INPUT' || /-btn$|^tab-/.test(e.id));
+      throw new Error('selektor ' + sel);
+    },
+    head: { appendChild: () => { throw new Error('záložný režim sa v tomto teste nečaká'); } },
+    body: new El(d, 'BODY'),
+  });
+  return d;
+}
+const flush = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+class FakeFile {
+  constructor(name, bytes) { this.name = name; this.size = bytes.length; this.bytes = bytes; }
+  async arrayBuffer() { return this.bytes.buffer.slice(this.bytes.byteOffset, this.bytes.byteOffset + this.bytes.byteLength); }
+}
+/** Falošný Worker: inspect odpovie rozmermi z `dims` (podľa prvého bajtu obrázka), capacity = slotCount / 8 − meno;
+ *  ostatné príkazy (fitX, embed, extract) čakajú na test. */
+function fakeWorkerClass(workers, dims) {
+  return class FakeWorker {
+    constructor() { this.msgs = []; workers.push(this); }
+    postMessage(m) {
+      this.msgs.push(m);
+      if (m.cmd === 'inspect') {
+        const k = new Uint8Array(m.image)[0];
+        if (dims[k] && dims[k].error) this.reply(m.id, dims[k].error, false);
+        else this.reply(m.id, Object.assign({ wasReduced: false }, dims[k]));
+      } else if (m.cmd === 'capacity') this.reply(m.id, { capacity: Math.floor(m.slotCount / 8) - (m.name ? 20 : 0) });
+    }
+    terminate() {}
+    pending(cmd) { return this.msgs.filter((m) => m.cmd === cmd && !m.done); }
+    reply(id, result, ok = true) {
+      const m = this.msgs.find((x) => x.id === id); if (m) m.done = true;
+      Promise.resolve().then(() => { if (this.onmessage) this.onmessage({ data: ok ? { id, ok, result } : { id, ok, error: result } }); });
+    }
+    answer(cmd, result, ok = true) { const [m] = this.pending(cmd); assert.ok(m, 'čaká ' + cmd); this.reply(m.id, result, ok); }
+  };
+}
+async function loadPage(html, { lang = 'sk', dims } = {}) {
+  const workers = [];
+  const ctx = {
+    setTimeout: (f, ms) => { const t = setTimeout(f, ms); t.unref(); return t; }, clearTimeout,
+    setInterval: (f, ms) => { const t = setInterval(f, ms); t.unref(); return t; }, clearInterval,
+    Blob, TextEncoder, Intl, Date, DOMException: globalThis.DOMException,
+    URL: { createObjectURL: () => 'blob:fake', revokeObjectURL: () => {} },
+    Worker: fakeWorkerClass(workers, dims), addEventListener: () => {},
+    navigator: { languages: [lang], userAgentData: { mobile: false }, deviceMemory: 8 },
+  };
+  vm.createContext(ctx);
+  ctx.window = ctx;
+  ctx.document = makeDoc(html);
+  for (const id of ['loader-src', 'page-data', 'app-util', 'app-ui']) vm.runInContext(blockOf(html, id), ctx, { filename: 'page:' + id });
+  await flush();
+  const d = ctx.document;
+  const P = {
+    ctx, workers, $: (id) => d.getElementById(id),
+    pick: (inputId, file) => { const i = d.getElementById(inputId); i.files = [file]; i.onchange(); },
+    type: (id, v) => { const i = d.getElementById(id); i.value = v; i.dispatch('input'); },
+    forX: (on) => { const c = d.getElementById('e-forx'); c.checked = on; c.dispatch('change'); },
+    get worker() { return workers[workers.length - 1]; },
+  };
+  P.worker.answer('init', { ok: true }); await flush();
+  return P;
+}
+// Prvý bajt falošného obrázka vyberie rozmery, ktoré „Worker“ vráti pri inspect.
+const DIMS = {
+  1: { width: 80, height: 60, slotCount: 14400 },
+  2: { width: 4032, height: 3024, slotCount: 4032 * 3024 * 3 },
+  3: { width: 900, height: 900, slotCount: 900 * 900 * 3 },
+  4: { width: 899, height: 1200, slotCount: 899 * 1200 * 3 },
+  5: { width: 901, height: 100, slotCount: 901 * 100 * 3 },
+  9: { error: { code: 'jpegNotSupported' } },
+};
+const imageFile = (k, name = 'foto.png') => new FakeFile(name, new Uint8Array([k, 7, 7, 7]));
+const FIT = { png: new Uint8Array([0x89, 0x50, 0x4E, 0x47, 42]), width: 900, height: 675, slotCount: 900 * 675 * 3, wasReduced: false };
+
+test('C1 UI: „Pre X“ iba pri obrázku > 900 px na šírku alebo výšku; predvolene vypnuté, nápoveda skrytá', async () => {
+  const P = await loadPage(web, { dims: DIMS });
+  assert.equal(P.$('e-forx-l').hidden, true, 'bez obrázka');
+  assert.equal(P.$('e-forx').attrs.type, 'checkbox');
+  for (const [k, show] of [[1, false], [3, false], [2, true], [4, true], [5, true]]) {
+    P.pick('e-img-input', imageFile(k)); await flush();
+    assert.equal(P.$('e-forx-l').hidden, !show, 'obrázok ' + JSON.stringify(DIMS[k]));
+    assert.equal(P.$('e-forx').checked, false, 'predvolene vypnuté');
+    assert.equal(P.$('e-forx-hint').hidden, true, 'nápoveda iba pri zapnutí');
+  }
+  assert.equal(P.worker.msgs.filter((m) => m.cmd === 'fitX').length, 0, 'bez zapnutia sa nič nezmenšuje');
+});
+
+test('C2 UI: zapnuté → fitX z pôvodných bajtov, nové rozmery a kapacita, vkladá sa zmenšený PNG; vypnuté → pôvodný', async () => {
+  const P = await loadPage(web, { dims: DIMS });
+  P.pick('e-img-input', imageFile(2, 'foto.bmp')); await flush();
+  assert.match(P.$('e-img-detail').textContent, /^4032 × 3024 px · /);
+  P.pick('e-file-input', new FakeFile('tajne.txt', new Uint8Array([4, 5]))); await flush();
+  P.type('e-pw1', 'heslo'); P.type('e-pw2', 'heslo');
+  assert.equal(P.$('e-go').disabled, false);
+
+  P.forX(true); await flush();
+  const [fx] = P.worker.pending('fitX');
+  assert.ok(fx, 'fitX odoslaný');
+  assert.deepEqual([...new Uint8Array(fx.image)], [2, 7, 7, 7], 'zmenšuje sa pôvodný obrázok');
+  assert.equal(P.$('e-img-detail').textContent, SK['ui.slot.loading']);
+  assert.equal(P.$('e-go').disabled, true, 'počas zmenšovania sa nevkladá');
+  assert.equal(P.$('e-forx').disabled, true);
+  P.worker.answer('fitX', FIT); await flush();
+  assert.match(P.$('e-img-detail').textContent, /^900 × 675 px · /);
+  const capMsgs = P.worker.msgs.filter((m) => m.cmd === 'capacity' && m.slotCount === FIT.slotCount);
+  assert.deepEqual(capMsgs.map((m) => m.name).sort(), ['', 'tajne.txt'], 'kapacita z nových rozmerov (bez mena aj s menom)');
+  assert.ok(P.$('e-img-detail').textContent.endsWith(P.ctx.SGApp.formatSize(Math.floor(FIT.slotCount / 8) - 20)), 'kapacita = výpočet pre zmenšený');
+  assert.equal(P.$('e-forx').checked, true);
+  assert.equal(P.$('e-forx-hint').hidden, false);
+  assert.equal(P.$('e-forx-hint').textContent, SK['ui.forXHint']);
+  assert.equal(P.$('e-go').disabled, false);
+
+  P.$('e-go').click(); await flush();
+  const [em] = P.worker.pending('embed');
+  assert.deepEqual([...new Uint8Array(em.image)], [...FIT.png], 'vkladá sa zmenšený PNG');
+  P.worker.answer('embed', { png: new Uint8Array([0x89, 0x50, 0x4E, 0x47, 1]), name: 'tajne.txt', profile: 'full' }); await flush();
+  assert.match(P.$('e-result').textContent, /foto(-[0-9]+)?\.png/, 'názov výstupu ako doteraz (.png)');
+
+  // Vypnutie: pôvodný obrázok (bez nového fitX), výsledok sa zahodí; opätovné zapnutie použije zmenšený bez nového výpočtu.
+  P.forX(false); await flush();
+  assert.match(P.$('e-img-detail').textContent, /^4032 × 3024 px · /);
+  assert.equal(P.$('e-forx-hint').hidden, true);
+  assert.doesNotMatch(P.$('e-result').textContent, /foto(-[0-9]+)?\.png/, 'zmena voľby zahodí výsledok');
+  P.type('e-pw1', 'heslo'); P.type('e-pw2', 'heslo');
+  P.$('e-go').click(); await flush();
+  assert.deepEqual([...new Uint8Array(P.worker.pending('embed')[0].image)], [2, 7, 7, 7], 'vypnuté = pôvodný obrázok');
+  P.worker.answer('embed', { code: 'cancelled' }, false); await flush();
+  P.forX(true); await flush();
+  assert.equal(P.worker.msgs.filter((m) => m.cmd === 'fitX').length, 1, 'zmenšený sa pamätá iba pre tento obrázok');
+  assert.match(P.$('e-img-detail').textContent, /^900 × 675 px · /);
+  // Nový obrázok: voľba späť vypnutá.
+  P.pick('e-img-input', imageFile(4)); await flush();
+  assert.equal(P.$('e-forx').checked, false);
+  assert.equal(P.$('e-forx-hint').hidden, true);
+});
+
+test('C3 UI: chyba zmenšenia = hláška pri obrázku, voľba ostane vypnutá, vkladá sa pôvodný', async () => {
+  const P = await loadPage(web, { dims: DIMS });
+  P.pick('e-img-input', imageFile(2)); await flush();
+  P.forX(true); await flush();
+  P.worker.answer('fitX', { code: 'outOfMemory' }, false); await flush();
+  assert.equal(P.$('e-forx').checked, false);
+  assert.equal(P.$('e-img-notes').textContent, SK['msg.outOfMemory']);
+  assert.match(P.$('e-img-detail').textContent, /^4032 × 3024 px · /);
+});
+
+test('C4 UI: texty políčka a nápovedy v 7 jazykoch (web aj offline)', async () => {
+  for (const html of [web, off]) {
+    for (const l of LANGS) {
+      const P = await loadPage(html, { lang: l, dims: DIMS });
+      P.pick('e-img-input', imageFile(2)); await flush();
+      const span = P.ctx.document.list.find((e) => e.attrs['data-i18n'] === 'ui.forX');
+      assert.equal(span.textContent, DICT[l]['ui.forX'], l);
+      P.forX(true); await flush(); P.worker.answer('fitX', FIT); await flush();
+      assert.equal(P.$('e-forx-hint').textContent, DICT[l]['ui.forXHint'], l);
+    }
+  }
+});
+
+test('C5 UI: JPEG pri výbere = msg.jpegNoData (7 jazykov); pri vkladaní ostáva msg.jpegNotSupported', async () => {
+  for (const l of LANGS) {
+    const P = await loadPage(web, { lang: l, dims: DIMS });
+    P.pick('e-img-input', imageFile(9, 'x.jpg')); await flush();
+    assert.equal(P.$('e-img-notes').textContent, DICT[l]['msg.jpegNotSupported'], l + ' vkladanie');
+    P.$('tab-extract').click();
+    P.pick('x-img-input', new FakeFile('x.jpg', new Uint8Array([0xFF, 0xD8, 0xFF, 0xE0])));
+    P.type('x-pw', 'heslo'); P.$('x-go').click(); await flush();
+    P.worker.answer('extract', { code: 'jpegNotSupported' }, false); await flush();
+    assert.equal(P.$('x-result').textContent, DICT[l]['msg.jpegNoData'], l + ' výber');
+  }
+  // Iná chyba výberu sa nemení.
+  const P = await loadPage(web, { dims: DIMS });
+  P.$('tab-extract').click();
+  P.pick('x-img-input', new FakeFile('x.png', new Uint8Array([1])));
+  P.type('x-pw', 'heslo'); P.$('x-go').click(); await flush();
+  P.worker.answer('extract', { code: 'unreadableImage' }, false); await flush();
+  assert.equal(P.$('x-result').textContent, SK['msg.unreadableImage']);
+});
+
+/* ==================================================================== D. texty a zásady */
+test('D1 texty: ui.forX, ui.forXHint, msg.jpegNoData v 7 jazykoch, „X“ sa neprekladá, „900 × 900“; msg.deviceMobile preč', () => {
+  for (const l of LANGS) {
+    const D = DICT[l];
+    for (const k of ['ui.forX', 'ui.forXHint', 'msg.jpegNoData']) {
+      assert.equal(typeof D[k], 'string', l + ' ' + k);
+      assert.ok(D[k].length > 3 && !/[{}]/.test(D[k]), l + ' ' + k);
+      assert.match(D[k], /(^|[^A-Za-z])X([^A-Za-z]|$)/, l + ' ' + k + ': X');
+    }
+    assert.match(D['ui.forX'], /900 × 900/, l);
+    assert.match(D['ui.forXHint'], /900 × 900/, l);
+    assert.match(D['ui.forXHint'], /JPEG/, l);
+    assert.match(D['msg.jpegNoData'], /JPEG/, l); assert.match(D['msg.jpegNoData'], /PNG/, l);
+    assert.equal(Object.hasOwn(D, 'msg.deviceMobile'), false, l);
+    assert.equal(Object.hasOwn(D, 'ui.forXCapacity'), false, l + ': kapacitu ukazuje už ui.embed.imageDetail');
+  }
+  assert.equal(SK['ui.forX'], 'Pre X (900 × 900)');
+  assert.equal(EN['ui.forX'], 'For X (900 × 900)');
+  assert.equal(SK['ui.forXHint'], 'X ponechá PNG iba do 900 × 900. Obrázok nahrajte aj uložte cez webový prehliadač, aplikácia X ho zmení na JPEG.');
+  assert.equal(EN['ui.forXHint'], 'X keeps PNG only up to 900 × 900. Upload and save the picture in a web browser; the X app turns it into JPEG.');
+  assert.equal(SK['msg.jpegNoData'], 'Obrázok je JPEG, skrytý súbor v ňom už nie je. Uložte pôvodný PNG cez webový prehliadač, nie cez aplikáciu X.');
+  assert.equal(EN['msg.jpegNoData'], 'This picture is a JPEG, so the hidden file is gone. Save the original PNG in a web browser, not in the X app.');
+});
+
+test('D2 zásady: bez canvasu a úložiska, zmenšenie iba v image.js; Worker volá iba verejné funkcie', () => {
+  const tpl = readFileSync(join(root, 'src/app.template.html'), 'utf8');
+  const img = readFileSync(join(root, 'src/image.js'), 'utf8');
+  const wk = readFileSync(join(root, 'src/app-worker.js'), 'utf8');
+  for (const [n, s] of [['šablóna', tpl], ['image.js', img], ['app-worker.js', wk]]) {
+    assert.doesNotMatch(s, /getImageData|drawImage|OffscreenCanvas|createElement\(['"]canvas/, n + ': bez canvasu');
+    assert.doesNotMatch(s, /localStorage|sessionStorage|indexedDB|document\.cookie/, n + ': nič sa neukladá');
+  }
+  assert.match(wk, /I\.fitSize\(img\.width, img\.height, FOR_X\)/);
+  assert.match(wk, /const FOR_X = 900;/);
+  assert.match(tpl, /const FOR_X = 900;/);
+  // Webová stránka obsahuje nezmenené moduly (zmenšenie ide s modulom image.js).
+  assert.equal(blockOf(web, 'mod-image'), readFileSync(join(root, 'src/image.js'), 'utf8'));
+});

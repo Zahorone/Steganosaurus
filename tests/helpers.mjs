@@ -1,5 +1,5 @@
 // Pomocné funkcie testov webu: spustenie buildu, SHA, kontrola výstupu site/.
-import { readFileSync, readdirSync, statSync, existsSync, mkdtempSync, cpSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, existsSync, mkdtempSync, mkdirSync, cpSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
@@ -8,6 +8,15 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const DIST_APP = resolve(ROOT, 'app/dist/steganosaurus-web.html');
+// Krok P1: priečinok verejných kľúčov minisign (minisign2.pub, minisign.pub) – testy, ktoré stavajú kópiu projektu, ho
+// odovzdajú buildu cez MINISIGN_DIR (kópia nemá docs/).
+export const KEY_DIR = ROOT;
+/** P1: verejné kľúče minisign do kópie projektu (na to isté relatívne miesto ako v projekte). */
+export function copyKeys(proj) {
+  const rel = KEY_DIR.slice(ROOT.length + 1);
+  mkdirSync(join(proj, rel), { recursive: true });
+  for (const f of ['minisign2.pub', 'minisign.pub']) cpSync(join(KEY_DIR, f), join(proj, rel, f));
+}
 export const CSP = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'";
 
 export const sha = (buf) => createHash('sha256').update(buf).digest('hex');

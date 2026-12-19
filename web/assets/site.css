@@ -56,3 +56,8 @@ li { margin: .3rem 0; }
 :lang(fa) { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", system-ui, sans-serif; }
 /* Krok G1: SHA-256 offline súboru na Kontakte – celé na označenie a skopírovanie, zalomí sa kdekoľvek (360 px bez posunu). */
 .sha256 code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; -webkit-user-select: all; user-select: all; overflow-wrap: anywhere; word-break: break-all; }
+/* Krok P1: verejné kľúče minisign na Kontakte – kľúč celý na označenie, kľúče aj príkaz sa zalomia kdekoľvek (360 px bez posunu). */
+.minisign { list-style: none; padding-inline-start: 0; }
+.minisign code, .minisign-cmd code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
+.minisign code { word-break: break-all; }   /* príkaz sa láme na medzerách, kľúč kdekoľvek */
+.minisign code.key { -webkit-user-select: all; user-select: all; }

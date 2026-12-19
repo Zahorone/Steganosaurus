@@ -42,7 +42,7 @@ WebAssembly module are inlined). Its SHA-256 must match the reproducible build f
 curl -s https://steganosaurus.org/app/ | shasum -a 256      # Linux: sha256sum
 ```
 
-Expected for release `20261219-090742`: `be3c681d38125653d281175ba280b021439abac97e256d3893ef081806c3332b` (see `SHA256SUMS.txt`).
+Expected for release `v2026.12.20`: `237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8` (see `SHA256SUMS.txt`).
 
 Rebuild it yourself from a clean clone:
 
@@ -82,8 +82,21 @@ in `SHA256SUMS.txt` and on the contact page https://steganosaurus.org/en/contact
 shasum -a 256 steganosaurus-offline.html     # Linux: sha256sum; Windows: certutil -hashfile steganosaurus-offline.html SHA256
 ```
 
-Expected: `e599ec4586e58083773d579ca935710aa6d8648357c407c79f4f0ead3f1f09ac`. The file is a build output and is not stored in git; rebuild it with
+Expected: `1d97119cb1a6eb943c5432856837787317b9f88698dfa65fd452d8d4353611f9`. The file is a build output and is not stored in git; rebuild it with
 `bash build.sh offline` and compare.
+
+The file is also signed with [minisign](https://jedisct1.github.io/minisign/), with two keys: the release has
+`steganosaurus-offline.html.minisig2` (minisign 2, post-quantum SLH-DSA) and `steganosaurus-offline.html.minisig`
+(Ed25519, for older minisign 0.x). The public keys `minisign2.pub` and `minisign.pub` are in this repository and on the
+contact page. Put the file and its signature in one folder and run:
+
+```
+minisign -Vm steganosaurus-offline.html -p minisign2.pub     # minisign 2
+minisign -Vm steganosaurus-offline.html -p minisign.pub      # minisign 0.x
+```
+
+A valid signature prints `Signature and comment signature verified` and the trusted comment
+`steganosaurus-offline.html <release> sha256:<SHA-256>`.
 
 Limitations:
 
@@ -117,6 +130,7 @@ deploy/           nginx and Docker Compose configuration, deployment scripts (ow
 tests/            tests of the website and the counter
 third_party/argon2/  Argon2 reference implementation, unchanged (LICENSE, SHA256SUMS)
 build.sh          build and test commands for this repository
+minisign2.pub, minisign.pub  public keys of the offline file signatures
 ```
 
 Comments and internal notes in the scripts are in Slovak.

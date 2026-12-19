@@ -40,7 +40,7 @@ WebAssembly sú vložené). Jej SHA-256 sa musí zhodovať s reprodukovateľným
 curl -s https://steganosaurus.org/app/ | shasum -a 256      # Linux: sha256sum
 ```
 
-Očakávaná hodnota pre vydanie `20261219-090742`: `be3c681d38125653d281175ba280b021439abac97e256d3893ef081806c3332b` (pozri `SHA256SUMS.txt`).
+Očakávaná hodnota pre vydanie `v2026.12.20`: `237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8` (pozri `SHA256SUMS.txt`).
 
 Vlastný build z čistého klonu:
 
@@ -78,8 +78,21 @@ vydaní, v `SHA256SUMS.txt` a na stránke Kontakt https://steganosaurus.org/kont
 shasum -a 256 steganosaurus-offline.html     # Linux: sha256sum; Windows: certutil -hashfile steganosaurus-offline.html SHA256
 ```
 
-Očakávaná hodnota: `e599ec4586e58083773d579ca935710aa6d8648357c407c79f4f0ead3f1f09ac`. Súbor je výstup buildu a v gite nie je; postavte ho príkazom
+Očakávaná hodnota: `1d97119cb1a6eb943c5432856837787317b9f88698dfa65fd452d8d4353611f9`. Súbor je výstup buildu a v gite nie je; postavte ho príkazom
 `bash build.sh offline` a porovnajte.
+
+Súbor je aj podpísaný programom [minisign](https://jedisct1.github.io/minisign/), dvoma kľúčmi: vo vydaní je
+`steganosaurus-offline.html.minisig2` (minisign 2, postkvantový SLH-DSA) a `steganosaurus-offline.html.minisig`
+(Ed25519, pre starší minisign 0.x). Verejné kľúče `minisign2.pub` a `minisign.pub` sú v tomto repozitári a na stránke
+Kontakt. Súbor a podpis dajte do jedného priečinka a spustite:
+
+```
+minisign -Vm steganosaurus-offline.html -p minisign2.pub     # minisign 2
+minisign -Vm steganosaurus-offline.html -p minisign.pub      # minisign 0.x
+```
+
+Platný podpis vypíše `Signature and comment signature verified` a trusted comment
+`steganosaurus-offline.html <vydanie> sha256:<SHA-256>`.
 
 Obmedzenia:
 
@@ -113,6 +126,7 @@ deploy/           nastavenie nginx a Docker Compose, skripty nasadenia (vlastný
 tests/            testy webu a počítadla
 third_party/argon2/  referenčná implementácia Argon2 bez zmeny (LICENSE, SHA256SUMS)
 build.sh          príkazy buildu a testov tohto repozitára
+minisign2.pub, minisign.pub  verejné kľúče podpisov offline súboru
 ```
 
 ## Nasadenie

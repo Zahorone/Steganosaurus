@@ -11,7 +11,7 @@ const read = (p) => readFileSync(p, 'utf8');
 const count = (s, c) => s.split(c).length - 1;
 const APP_DIR = join(ROOT, 'app');
 const OFFLINE = join(APP_DIR, 'dist/steganosaurus-offline.html');
-const APP_SHA = 'be3c681d38125653d281175ba280b021439abac97e256d3893ef081806c3332b';   // /app/ naostro a na GitHube; G1 ho nemení
+const APP_SHA = '237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8';   // /app/ od kroku P1 (Pre X); G1 ho nemenil
 const REPO = 'https://github.com/Zahorone/Steganosaurus';
 const texts = (c) => JSON.parse(read(join(ROOT, 'web/texts', `${c}.json`)));
 const pagesOf = (c) => (c === 'sk' ? ['index.html', 'sukromie/index.html', 'kontakt/index.html'] : [`${c}/index.html`, `${c}/privacy/index.html`, `${c}/contact/index.html`]);
@@ -70,8 +70,10 @@ test('G1 Kontakt: sekcia Offline verzia práve raz, odkaz na Releases, SHA-256 =
     const h = read(join(out, contactOf(code)));
     const s = sectionOf(h);
     assert.equal(s.length, 1, code);
-    assert.equal(s[0], `<section id="offline">\n  <h2>${t['contact.offline.h']}</h2>\n  <p>${t['contact.offline.p_html'].replace('{{route.releases}}', `${REPO}/releases`)}</p>\n` +
-      `  <p class="sha256">SHA-256 <code dir="ltr" translate="no">${want}</code></p>\n</section>`, code);
+    // Krok P1: za riadkom SHA nasledujú podpisové kľúče minisign (presné znenie kontroluje tests/p1-podpis.test.mjs).
+    assert.ok(s[0].startsWith(`<section id="offline">\n  <h2>${t['contact.offline.h']}</h2>\n  <p>${t['contact.offline.p_html'].replace('{{route.releases}}', `${REPO}/releases`)}</p>\n` +
+      `  <p class="sha256">SHA-256 <code dir="ltr" translate="no">${want}</code></p>\n`), code);
+    assert.ok(s[0].endsWith('\n</section>'), code);
     assert.equal(count(h, want), 1, code);
     // poradie: úvod → offline → bezpečnostné hlásenia
     assert.ok(h.indexOf('class="lead"') < h.indexOf('id="offline"') && h.indexOf('id="offline"') < h.indexOf(`<h2>${t['contact.security.h']}</h2>`), code);
@@ -80,7 +82,7 @@ test('G1 Kontakt: sekcia Offline verzia práve raz, odkaz na Releases, SHA-256 =
   assert.ok(checkSite(out).length === 0, checkSite(out).join('\n'));
 });
 
-test('G1 /app/ bez zmeny (be3c681d…332b) a site/ projektu = čerstvý build (Kontakt so SHA offline súboru)', () => {
+test('G1 /app/ = P1 (237fc6bf…a5c8) a site/ projektu = čerstvý build (Kontakt so SHA offline súboru)', () => {
   const { out, r } = def();
   assert.equal(r.status, 0, r.stderr);
   assert.equal(sha(readFileSync(join(out, 'app/index.html'))), APP_SHA);

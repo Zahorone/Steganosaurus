@@ -1,12 +1,18 @@
 /* Steganosaurus web – operácie stránky (krok 09e). Klasický skript bez DOM: beží vo Web Workeri z blob:,
  * v hlavnom vlákne (záloha) aj v Node (vm). Používa iba verejné API modulov (globalThis.SGModules z loadera:
- * steg.inspect / embed / extract / sanitizedFileName, sg1.capacity) a SteganosaurusKDF; nikdy testovacie háčiky.
+ * steg.inspect / embed / extract / sanitizedFileName, sg1.capacity, image.loadImage / requireEmbeddable / fitSize /
+ * downscaleRGBA / encodePNG pre „Pre X“) a SteganosaurusKDF; nikdy testovacie háčiky.
  * Rozhranie: globalThis.SGAppOps.handle({cmd, ...}, onProgress?) → {result, transfer} alebo vyhodí {code, capacity?}.
  *   init {device}                – overí SHA-256 vloženého WASM (fail closed) a inicializuje KDF; device = 'desktop' |
  *                                  'mobile' (krok Org M2) sa nastaví pri prvom init a ďalej sa nedá zmeniť (iná hodnota
  *                                  = param). Bez nastaveného zariadenia embed/extract odmietne (param).
  *   inspect {image}              – {width, height, slotCount, wasReduced} (odmietnutia ako Mac inspect)
  *   capacity {slotCount, name}   – {capacity, cleanName, nameBytes} (meno ako ho uloží jadro)
+ *   fitX {image}                 – krok Org P1 „Pre X“: obrázok (rovnaké odmietnutia ako inspect) zmenšený do 900 × 900
+ *                                  so zachovaným pomerom strán (image.fitSize, image.downscaleRGBA – priemerovanie plôch nad
+ *                                  dekódovanými pixelmi, bez canvasu) → {png, width, height, slotCount, wasReduced}; png
+ *                                  = bezstratové PNG zmenšeného obrázka, ktoré sa potom vkladá ako každý iný obrázok.
+ *                                  Obrázok, ktorý sa už zmestí (≤ 900 × 900), = param (nič sa nezmenšuje ani nezväčšuje).
  *   embed {data, name, image, password, profile}  – {png, name, profile} (povinné overenie po vložení v steg.embed)
  *        profile: desktop 'full' | 'mobile', mobil iba 'mobile' (inak param – na mobile sa 2 GiB nespustí).
  *   extract {image, password, profiles}  – {name, data, profile}; profiles = poradie pokusov, presne
@@ -33,6 +39,8 @@
   const EMBED_PROFILES = Object.freeze({ desktop: Object.freeze(['full', 'mobile']), mobile: Object.freeze(['mobile']) });
   const EXTRACT_ORDER = Object.freeze({ desktop: Object.freeze(['mobile', 'full']), mobile: Object.freeze(['mobile']) });
   let device = null;
+  /** Krok Org P1: X ponechá PNG bajt po bajte iba do 900 × 900 (rozhodnutie vlastníka 2026-12-19). */
+  const FOR_X = 900;
 
   /** Zariadenie sa nastaví raz (prvý init s device); zmena za behu = param (stránka nemôže prepnúť mobil na 2 GiB). */
   function setDevice(d) {
@@ -104,6 +112,19 @@
           const cleanName = msg.name === '' ? '' : Steg.sanitizedFileName(String(msg.name));
           const nameBytes = new TextEncoder().encode(cleanName).length;
           return { result: { capacity: Math.max(0, SG1.capacity(msg.slotCount, nameBytes)), cleanName, nameBytes } };
+        }
+        case 'fitX': {
+          const I = M().image;
+          const img = await I.loadImage(u8(msg.image));
+          I.requireEmbeddable(img);   // šedý / paleta / nízka hĺbka sa odmietne ešte z hlavičky originálu
+          const d = I.fitSize(img.width, img.height, FOR_X);
+          if (d.width === img.width && d.height === img.height) throw { code: 'param' };
+          let rgba = I.downscaleRGBA(img.rgba, img.width, img.height, d.width, d.height);
+          img.rgba = null;
+          const png = own(await I.encodePNG(rgba, d.width, d.height));
+          rgba = null;
+          const i = await Steg.inspect(png);
+          return { result: { png, width: i.width, height: i.height, slotCount: i.slotCount, wasReduced: img.flags.wasReduced }, transfer: [png.buffer] };
         }
         case 'embed': {
           const profile = embedProfile(msg.profile);

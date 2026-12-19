@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, mkdirSync, cpSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { ROOT, tmp, rm } from './helpers.mjs';
+import { ROOT, tmp, rm, copyKeys } from './helpers.mjs';
 
 let MASTER;
 function master() {
@@ -12,6 +12,7 @@ function master() {
   const org = join(MASTER, 'SteganosaurusOrg'), web = join(MASTER, 'SteganosaurusWeb');
   mkdirSync(org); mkdirSync(web);
   for (const n of ['web', 'scripts', 'deploy', 'counter']) cpSync(join(ROOT, n), join(org, n), { recursive: true });
+  copyKeys(org);   // P1: verejné kľúče minisign (Kontakt)
   for (const n of ['src', 'i18n', 'scripts', 'dist', 'build']) cpSync(join(ROOT, 'app', n), join(web, n), { recursive: true });
   const p = join(org, 'web/langs.json');
   writeFileSync(p, readFileSync(p, 'utf8').split('\n').map((l) => (/"code": "(sk|en)"/.test(l) ? l : l.replace('"live": true', '"live": false'))).join('\n'));

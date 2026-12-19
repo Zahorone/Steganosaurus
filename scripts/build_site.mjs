@@ -17,6 +17,10 @@
 // Krok S1: náhľad pri zdieľaní – og:site_name, og:url (= canonical, tá istá premenná), og:image (absolútna URL z ORIGIN, aj na
 // onione – iba meta pre crawlery), og:image:width/height/alt (meta.ogImageAlt), twitter:card, twitter:site. Blok ide cez head_extra
 // (ako canonical/hreflang), takže 404 (head_extra '') ho nemá. Odkaz „X“ v pätičke (route.x). Obrázok assets/og-image.jpg sa kopíruje.
+// Krok P1: Kontakt (sekcia Offline verzia) ukáže dva verejné kľúče minisign, ktorými vlastník podpisuje offline súbor –
+// minisign 2 (SLH-DSA, kľúč U0…) a starší Ed25519 (RW…). Build ich číta zo súborov <MINISIGN_DIR>/minisign2.pub
+// a minisign.pub (predvolene docs/; verejný repozitár: koreň), nikdy ručne. Chýbajúci súbor alebo iný tvar (presne dva
+// riadky „untrusted comment: minisign2 public key <ID>“ / „minisign public key <ID>“ + kľúč U0… / RW…) → chyba buildu.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, renameSync, existsSync, copyFileSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,6 +41,12 @@ const OG_IMAGE = `${ORIGIN}/assets/og-image.jpg`;   // = web/assets/og-image.jpg
 const TARGET = join(ROOT, 'deploy/target.env');
 const ONION_RE = /^[a-z2-7]{56}\.onion$/;   // = deploy/_common.sh
 const TOR_DOWNLOAD = 'https://www.torproject.org/download/';
+const KEY_DIR = resolve(ROOT, process.env.MINISIGN_DIR || '.');
+// P1: tvar verejných kľúčov minisign (súkromný kľúč má „secret key“ v komentári a iný obsah → odmietne sa).
+const MINISIGN_KEYS = [
+  { file: 'minisign2.pub', comment: /^untrusted comment: minisign2 public key [0-9A-F]{16}$/, key: /^U0[A-Za-z0-9+/]{54}$/ },
+  { file: 'minisign.pub', comment: /^untrusted comment: minisign public key [0-9A-F]{16}$/, key: /^RW[A-Za-z0-9+/]{54}$/ },
+];
 
 class BuildError extends Error {}
 const fail = (m) => { throw new BuildError(m); };
@@ -81,6 +91,17 @@ function offlineSha() {
     fail(`${OFFLINE} nie je offline variant aplikácie (riadok offline-verify, CSP bez connect-src, bez fetch)`);
   }
   return createHash('sha256').update(b).digest('hex');
+}
+
+/** P1: verejné kľúče minisign zo súborov → [U0…, RW…]. Presne dva riadky (komentár, kľúč), inak chyba buildu. */
+function minisignKeys() {
+  return MINISIGN_KEYS.map(({ file, comment, key }) => {
+    const p = join(KEY_DIR, file);
+    if (!existsSync(p) || !statSync(p).isFile()) fail(`chýba verejný kľúč minisign ${p}`);
+    const lines = readFileSync(p, 'utf8').replace(/\r?\n$/, '').split(/\r?\n/);
+    if (lines.length !== 2 || !comment.test(lines[0]) || !key.test(lines[1])) fail(`${p}: nie je verejný kľúč minisign v očakávanom tvare`);
+    return lines[1];
+  });
 }
 
 /** ONION_HOST: SITE_ONION_HOST, inak posledný riadok ONION_HOST= v deploy/target.env (ako _common.sh); '' = bez riadku. */
@@ -152,6 +173,7 @@ function build(tmp) {
   const CODES = BUILT.map((l) => l.code);
   const ONION = loadOnion();
   const OFFLINE_SHA = offlineSha();
+  const [MINISIGN2_PUB, MINISIGN_PUB] = minisignKeys();
 
   // --- nginx: generovaná časť musí zodpovedať langs.json (všetky jazyky) ---
   {
@@ -257,7 +279,8 @@ function build(tmp) {
   for (const page of PAGES) {
     for (const lang of CODES) {
       const path = pathOf(page, lang);
-      const vars = { ...routes(lang), lang, locale: langOf(lang).locale, html_dir: htmlDir(lang), lang_switch: langSwitch(page, lang), offline_sha: OFFLINE_SHA };
+      const vars = { ...routes(lang), lang, locale: langOf(lang).locale, html_dir: htmlDir(lang), lang_switch: langSwitch(page, lang), offline_sha: OFFLINE_SHA,
+        minisign2_pub: MINISIGN2_PUB, minisign_pub: MINISIGN_PUB };
       for (const p of PAGES) vars[`cur.${p.id}`] = p.id === page.id ? ' aria-current="page"' : '';
       const what = `${page.id}/${lang}`;
       vars.contact_reply = translated(lang) && page.id === 'contact' ? `\n<p>${esc(textOf(lang, 'contact.replyLanguages'))}</p>` : '';

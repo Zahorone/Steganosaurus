@@ -179,6 +179,8 @@
         <button type="button" class="btn" id="e-img-btn" aria-describedby="e-img-h" data-i18n="ui.slot.choose"></button>
         <input type="file" class="vh" id="e-img-input" tabindex="-1" aria-hidden="true" accept="image/png,image/bmp,image/*,.png,.bmp">
       </div>
+      <label class="radio" id="e-forx-l" hidden><input type="checkbox" id="e-forx" aria-describedby="e-forx-hint"><span data-i18n="ui.forX"></span></label>
+      <div class="note info" id="e-forx-hint" data-i18n="ui.forXHint" hidden></div>
       <div class="notes" id="e-img-notes" aria-live="polite"></div>
     </div>
 
@@ -679,12 +681,18 @@ self.onmessage = async function (ev) {
   const timeoutFor = (imageBytes, dataBytes) => 120000 + 4000 * Math.ceil(imageBytes / MB) + 2000 * Math.ceil((dataBytes || 0) / MB);
 
   /* ------------------------------------------------------------ Vložiť */
+  // Krok Org P1 „Pre X“: orig = {bytes, info} načítaného obrázka, fit = zmenšený (900 × 900) po prvom zapnutí, forX = voľba.
+  // imageBytes/info = obrázok, ktorý sa vloží (orig alebo fit); nič sa neukladá.
   const E = { gen: 0, imgGen: 0, fileGen: 0, imageFile: null, imageBytes: null, info: null, inspecting: false, imageError: null,
+              orig: null, fit: null, forX: false,
               file: null, fileError: null, cap: null, outcome: null, result: null, dl: null };
+  const FOR_X = 900;
+  const needsForX = () => !!E.orig && (E.orig.info.width > FOR_X || E.orig.info.height > FOR_X);
 
   function resetEmbed() {
     E.gen++; E.imgGen++; E.fileGen++;
     Object.assign(E, { imageFile: null, imageBytes: null, info: null, inspecting: false, imageError: null,
+                       orig: null, fit: null, forX: false,
                        file: null, fileError: null, cap: null, outcome: null, result: null, dl: null });
     $('e-pw1').value = ''; $('e-pw2').value = '';
     // Predvolený profil zariadenia (počítač plný, tablet mobil – krok Org M6); nič sa nepamätá.
@@ -714,6 +722,12 @@ self.onmessage = async function (ev) {
     $('e-img-detail').textContent = E.inspecting ? A.t('ui.slot.loading')
       : E.info ? A.t('ui.embed.imageDetail', { width: E.info.width, height: E.info.height,
         capacity: E.cap ? A.formatSize(E.cap.capacity) : A.formatSize(E.info.capacity0) }) : '';
+    // Krok Org P1: „Pre X (900 × 900)“ iba pri obrázku väčšom ako 900 px na šírku alebo výšku; nápoveda iba pri zapnutej voľbe.
+    const showForX = needsForX();
+    $('e-forx-l').hidden = !showForX;
+    $('e-forx').checked = showForX && E.forX;
+    $('e-forx').disabled = busy || E.inspecting || !showForX;
+    $('e-forx-hint').hidden = !(showForX && E.forX);
     notes($('e-img-notes'), [
       E.imageError && errNote(E.imageError),
       E.info && E.info.wasReduced && note('info', 'msg.image16bit'),
@@ -766,7 +780,7 @@ self.onmessage = async function (ev) {
   async function pickEmbedImage(file, isDir) {
     E.gen++;
     const imgGen = ++E.imgGen;
-    Object.assign(E, { imageFile: file, imageBytes: null, info: null, inspecting: !isDir,
+    Object.assign(E, { imageFile: file, imageBytes: null, info: null, inspecting: !isDir, orig: null, fit: null, forX: false,
                        imageError: isDir ? { code: 'unreadableImage' } : null, cap: null, outcome: null, result: null, dl: null });
     renderEmbed();
     if (isDir) return;
@@ -779,6 +793,7 @@ self.onmessage = async function (ev) {
       if (imgGen !== E.imgGen) return;
       E.imageBytes = bytes;
       E.info = Object.assign({ capacity0: c0.capacity }, info);
+      E.orig = { bytes, info: E.info };
       await refreshCapacity();
     } catch (e) {
       if (imgGen !== E.imgGen) return;
@@ -788,6 +803,42 @@ self.onmessage = async function (ev) {
     if (imgGen !== E.imgGen) return;
     E.inspecting = false;
     renderEmbed();
+  }
+
+  /** Krok Org P1: zapnutie / vypnutie „Pre X“. Zapnuté: obrázok sa zmenší do 900 × 900 (Worker fitX, raz na obrázok) a vkladá
+   *  sa zmenšený; kapacita z nových rozmerov tým istým výpočtom (capacity). Vypnuté: späť pôvodný obrázok. Chyba zmenšenia
+   *  = hláška pri obrázku a voľba ostane vypnutá. Zmena voľby zahodí predchádzajúci výsledok (ako zmena obrázka). */
+  async function setForX(on) {
+    if (busy || E.inspecting || !needsForX() || on === E.forX) { renderEmbed(); return; }
+    E.gen++;
+    const imgGen = ++E.imgGen;
+    Object.assign(E, { forX: on, imageError: null, cap: null, outcome: null, result: null, dl: null });
+    if (!on) {
+      E.imageBytes = E.orig.bytes; E.info = E.orig.info;
+      await refreshCapacity();
+      if (imgGen === E.imgGen) renderEmbed();
+      return;
+    }
+    if (!E.fit) {
+      E.inspecting = true;
+      renderEmbed();
+      try {
+        const r = await op('fitX', { image: E.orig.bytes }, 60000 + 2000 * Math.ceil(E.orig.bytes.byteLength / MB));
+        if (imgGen !== E.imgGen) return;
+        const c0 = await op('capacity', { slotCount: r.slotCount, name: '' }, 30000);
+        if (imgGen !== E.imgGen) return;
+        E.fit = { bytes: r.png, info: { capacity0: c0.capacity, width: r.width, height: r.height, slotCount: r.slotCount, wasReduced: r.wasReduced } };
+      } catch (e) {
+        if (imgGen !== E.imgGen) return;
+        E.forX = false;
+        E.imageError = isRangeError(e) ? { code: 'outOfMemory' } : e;
+      }
+      E.inspecting = false;
+    }
+    const v = E.forX && E.fit ? E.fit : E.orig;
+    E.imageBytes = v.bytes; E.info = v.info;
+    await refreshCapacity();
+    if (imgGen === E.imgGen) renderEmbed();
   }
 
   async function pickEmbedFile(file, isDir) {
@@ -920,7 +971,10 @@ self.onmessage = async function (ev) {
     } catch (e) {
       // Na mobile sa zlé heslo a obrázok v plnom režime nedajú rozlíšiť (spec 1a).
       // Krok Org M2a: chyba patrí profilu posledného ohláseného pokusu (busyStep.x).
-      outcome = e && e.code === 'nothingFound' && PLAN.device === 'mobile' ? note('error', 'msg.nothingFoundMobile') : errNote(e, busyStep.x.profile);
+      // Krok Org P1: JPEG pri výbere (podpis bajtov FF D8 FF, rozhoduje obsah ako pri čítaní) – skrytý súbor už v ňom nie je
+      // (napr. obrázok uložený z aplikácie X). Pri vkladaní ostáva msg.jpegNotSupported.
+      outcome = e && e.code === 'jpegNotSupported' ? note('error', 'msg.jpegNoData')
+        : e && e.code === 'nothingFound' && PLAN.device === 'mobile' ? note('error', 'msg.nothingFoundMobile') : errNote(e, busyStep.x.profile);
     } finally {
       $('x-pw').value = '';
       if (curOp === t) curOp = null;
@@ -982,6 +1036,7 @@ self.onmessage = async function (ev) {
   wireSlot('e-img-slot', 'e-img-btn', 'e-img-input', (f, isDir) => pickEmbedImage(f, isDir));
   wireSlot('e-file-slot', 'e-file-btn', 'e-file-input', (f, isDir) => pickEmbedFile(f, isDir));
   wireSlot('x-img-slot', 'x-img-btn', 'x-img-input', (f) => pickExtractImage(f));
+  $('e-forx').addEventListener('change', () => setForX($('e-forx').checked === true));
 
   for (const id of ['e-pw1', 'e-pw2']) $(id).addEventListener('input', renderEmbed);
   $('e-pw2').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doEmbed(); } });

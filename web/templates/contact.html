@@ -5,6 +5,12 @@
   <h2>{{contact.offline.h}}</h2>
   <p>{{contact.offline.p_html}}</p>
   <p class="sha256">SHA-256 <code dir="ltr" translate="no">{{offline_sha}}</code></p>
+  <p>{{contact.offline.sig}}</p>
+  <ul class="minisign">
+    <li>{{contact.offline.key2}}<br><code class="key" dir="ltr" translate="no">{{minisign2_pub}}</code></li>
+    <li>{{contact.offline.key1}}<br><code class="key" dir="ltr" translate="no">{{minisign_pub}}</code></li>
+  </ul>
+  <p class="minisign-cmd"><code dir="ltr" translate="no">minisign -Vm steganosaurus-offline.html -P &lt;{{contact.offline.cmdKey}}&gt;</code></p>
 </section>
 
 <section>

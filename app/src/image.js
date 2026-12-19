@@ -12,6 +12,10 @@
  *   requireEmbeddable(image)          → vyhodí unsupportedGrayOrPalette / unsupportedLowBitDepth (iba pri vkladaní;
  *                                       výber číta všetko, čo loadImage načíta – ako Mac)
  *   await encodePNG(rgba, width, height) → bajty PNG (RGB8, ak sú všetky pixely nepriehľadné, inak RGBA8)
+ *   fitSize(width, height, max)       → {width, height} zmenšené do štvorca max × max so zachovaným pomerom strán
+ *                                       (nikdy nezväčšuje; krok Org P1 „Pre X“)
+ *   downscaleRGBA(rgba, w, h, tw, th) → RGBA8 tw × th priemerovaním plôch (area-average), premultiplikovane, celé čísla
+ *                                       (deterministické; bez canvasu; krok Org P1)
  * Chyby: ImageError s .code = názov prípadu SteganosaurusError.swift: jpegNotSupported, unsupportedImageFormat,
  *   unreadableImage, imageTooLarge, unsupportedGrayOrPalette, unsupportedLowBitDepth, writeFailed; navyše param
  *   (chybné volanie). Texty pre používateľa prekladá UI (09e).
@@ -648,3 +652,86 @@ export async function encodePNG(rgba, width, height) {
   for (const part of parts) { out.set(part, total); total += part.length; }
   return out;
 }
+
+/* ---------------------------------------------------------------- zmenšenie „Pre X“ (krok Org P1) */
+/**
+ * Rozmery zmenšené tak, aby sa zmestili do štvorca max × max so zachovaným pomerom strán; nikdy nezväčšuje.
+ * Dlhšia strana = max, kratšia = zaokrúhlenie (polovica nahor) v celých číslach, najmenej 1.
+ * 4032 × 3024 → 900 × 675, 1000 × 400 → 900 × 360, 400 × 2000 → 180 × 900, 899 × 1200 → 674 × 900.
+ */
+export function fitSize(width, height, max) {
+  for (const v of [width, height, max]) if (!Number.isSafeInteger(v) || v <= 0) throw new ImageError('param', 'rozmery');
+  if (width <= max && height <= max) return { width, height };
+  if (width >= height) return { width: max, height: Math.max(1, Math.floor((2 * height * max + width) / (2 * width))) };
+  return { width: Math.max(1, Math.floor((2 * width * max + height) / (2 * height))), height: max };
+}
+
+/** Váhy priemerovania plôch pre jednu os: cieľ i pokrýva [i·src, (i+1)·src) v jednotkách, kde zdrojový bod = dst
+ *  jednotiek. Celočíselné váhy, súčet pre každý cieľ = src. */
+function areaWeights(src, dst) {
+  const start = new Int32Array(dst + 1), idx = [], wt = [];
+  for (let i = 0; i < dst; i++) {
+    start[i] = idx.length;
+    const lo = i * src, hi = (i + 1) * src;
+    for (let j = Math.floor(lo / dst); j * dst < hi; j++) {
+      const w = Math.min((j + 1) * dst, hi) - Math.max(j * dst, lo);
+      if (w > 0) { idx.push(j); wt.push(w); }
+    }
+  }
+  start[dst] = idx.length;
+  return { start, idx: Int32Array.from(idx), wt: Int32Array.from(wt) };
+}
+
+/**
+ * Zmenšenie RGBA8 (nepremultiplikované) na tw × th priemerovaním plôch. Farby sa sčítajú premultiplikované alfou
+ * (priehľadné body neprispejú tmavou farbou – bez tmavých okrajov). Všetky súčty sú presné celé čísla (< 2^53),
+ * výsledok sa zaokrúhli raz na konci: rovnaký vstup = rovnaké bajty v každom prehliadači. Iba zmenšenie (tw ≤ w, th ≤ h).
+ * Pamäť: dva riadky cieľa + jeden riadok medzisúčtu (zdroj sa číta po riadkoch).
+ */
+export function downscaleRGBA(rgba, w, h, tw, th) {
+  if (!(rgba instanceof Uint8Array)) throw new ImageError('param', 'rgba: očakávaný Uint8Array');
+  for (const v of [w, h, tw, th]) if (!Number.isSafeInteger(v) || v <= 0) throw new ImageError('param', 'rozmery');
+  if (w * h > MAX_PIXELS || rgba.length !== w * h * 4 || tw > w || th > h) throw new ImageError('param', 'rozmery');
+  const out = new Uint8Array(tw * th * 4);
+  const X = areaWeights(w, tw), Y = areaWeights(h, th);
+  const total = w * h;                                  // súčet váh jedného cieľového bodu
+  const row = new Float64Array(tw * 4);                 // vodorovný medzisúčet zdrojového riadka: [Σa·wx, Σr·a·wx, Σg·a·wx, Σb·a·wx]
+  let acc = new Float64Array(tw * 4), next = new Float64Array(tw * 4);
+  let ty = 0, edge = h;                                 // cieľový riadok ty pokrýva zvisle [ty·h, (ty+1)·h)
+  const emit = (y, a) => {
+    for (let x = 0, o = y * tw * 4; x < tw; x++, o += 4) {
+      const sa = a[x * 4];
+      if (sa > 0) {
+        out[o] = Math.min(255, Math.round(a[x * 4 + 1] / sa));
+        out[o + 1] = Math.min(255, Math.round(a[x * 4 + 2] / sa));
+        out[o + 2] = Math.min(255, Math.round(a[x * 4 + 3] / sa));
+        out[o + 3] = Math.min(255, Math.round(sa / total));
+      }                                                  // úplne priehľadný bod = 0, 0, 0, 0
+    }
+  };
+  for (let y = 0; y < h; y++) {
+    row.fill(0);
+    const base = y * w * 4;
+    for (let x = 0; x < tw; x++) {
+      let sa = 0, sr = 0, sg = 0, sb = 0;
+      for (let k = X.start[x]; k < X.start[x + 1]; k++) {
+        const s = base + X.idx[k] * 4, a = rgba[s + 3] * X.wt[k];
+        sa += a; sr += rgba[s] * a; sg += rgba[s + 1] * a; sb += rgba[s + 2] * a;
+      }
+      row[x * 4] = sa; row[x * 4 + 1] = sr; row[x * 4 + 2] = sg; row[x * 4 + 3] = sb;
+    }
+    // Zdrojový riadok y pokrýva zvisle [y·th, (y+1)·th): časť do cieľového riadka ty, zvyšok do ty + 1.
+    const lo = y * th, hi = (y + 1) * th;
+    const inCur = Math.min(hi, edge) - lo;
+    for (let i = 0; i < row.length; i++) acc[i] += row[i] * inCur;
+    if (hi >= edge) {
+      const rest = hi - edge;
+      if (rest > 0) for (let i = 0; i < row.length; i++) next[i] = row[i] * rest;
+      emit(ty, acc);
+      const t = acc; acc = next; next = t; next.fill(0);
+      ty++; edge += h;
+    }
+  }
+  return out;
+}
+
