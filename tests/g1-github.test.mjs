@@ -19,7 +19,7 @@ const contactOf = (c) => pagesOf(c)[2];
 const footOf = (h) => { const m = h.match(/<footer class="foot">[\s\S]*?<\/footer>/g); assert.equal(m?.length, 1); return m[0]; };
 const sectionOf = (h) => [...h.matchAll(/<section id="offline">\n[\s\S]*?\n<\/section>/g)].map((m) => m[0]);
 // Znenie z reportu G1 (SK/EN schvaľuje vlastník).
-const SK_P = 'Aplikácia je aj ako jeden súbor HTML na stiahnutie z <a href="{{route.releases}}">GitHubu</a>, ktorý funguje bez internetu. Pred použitím porovnajte jeho SHA-256 s touto hodnotou:';
+const SK_P = 'Aplikácia je aj ako jeden súbor HTML na stiahnutie z <a href="{{route.releases}}">GitHubu</a>. Funguje bez internetu. Pred použitím porovnajte jeho SHA-256 s touto hodnotou:';
 const EN_P = 'The app is also available as a single HTML file to download from <a href="{{route.releases}}">GitHub</a>; it works without internet access. Before using it, compare its SHA-256 with this value:';
 
 function build(env = {}) {

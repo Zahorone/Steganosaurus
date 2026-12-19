@@ -66,7 +66,7 @@
   "contact.h1": "Kontakt",
   "contact.lead_html": "Otázky, pripomienky a hlásenia chýb pošlite na <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>.",
   "contact.offline.h": "Offline verzia",
-  "contact.offline.p_html": "Aplikácia je aj ako jeden súbor HTML na stiahnutie z <a href=\"{{route.releases}}\">GitHubu</a>, ktorý funguje bez internetu. Pred použitím porovnajte jeho SHA-256 s touto hodnotou:",
+  "contact.offline.p_html": "Aplikácia je aj ako jeden súbor HTML na stiahnutie z <a href=\"{{route.releases}}\">GitHubu</a>. Funguje bez internetu. Pred použitím porovnajte jeho SHA-256 s touto hodnotou:",
   "contact.security.h": "Bezpečnostné hlásenia",
   "contact.security.p_html": "Ak ste našli bezpečnostný nedostatok, napíšte na tú istú adresu, <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>. Kontakt je uvedený aj v súbore <a href=\"{{route.security}}\">security.txt</a>. Do správy prosím nevkladajte heslá ani súbory, ktoré ste šifrovali.",
   "notfound.h1": "Stránka sa nenašla",
