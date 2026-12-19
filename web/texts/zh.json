@@ -8,6 +8,7 @@
   "foot.tagline": "Steganosaurus – 一切都在您的浏览器中运行。",
   "foot.onion": "也可通过 Tor 访问：{{onion}}",
   "foot.onionBrowser": "Tor 浏览器",
+  "meta.ogImageAlt": "文档化为数据，藏进图片。中间是 Steganosaurus 图标。",
   "foot.translationNote_html": "本译文借助人工智能完成。发现错误？请写信至 <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>。",
   "home.title": "Steganosaurus – 把文件隐藏在图片中",
   "home.description": "一款网页应用：用密码加密文件，并把它隐藏在 PNG 或 BMP 图片中。一切都在您的浏览器中运行；密码和文件绝不会被发送。",

@@ -8,6 +8,7 @@
   "foot.tagline": "Steganosaurus – همه‌چیز در مرورگر شما اجرا می‌شود.",
   "foot.onion": "همچنین از طریق Tor: {{onion}}",
   "foot.onionBrowser": "Tor Browser",
+  "meta.ogImageAlt": "اسناد به داده تبدیل و در تصویر پنهان می‌شوند. در وسط، نماد Steganosaurus.",
   "foot.translationNote_html": "این ترجمه با کمک هوش مصنوعی تهیه شده است. خطایی پیدا کردید؟ به <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a> بنویسید.",
   "home.title": "Steganosaurus – پنهان کردن فایل در تصویر",
   "home.description": "یک برنامهٔ وب که فایل را با رمز عبور رمزگذاری می‌کند و آن را در یک تصویر PNG یا BMP پنهان می‌کند. همه‌چیز در مرورگر شما اجرا می‌شود؛ رمز عبور و فایل‌های شما هرگز ارسال نمی‌شوند.",

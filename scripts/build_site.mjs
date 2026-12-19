@@ -14,6 +14,9 @@
 // Krok G1: odkaz „GitHub“ v pätičke (route.github) a na Kontakte sekcia Offline verzia so SHA-256 offline súboru
 // <APP_DIR>/dist/steganosaurus-offline.html, ktoré build vypočíta zo súboru (nikdy ručne). Chýbajúci súbor alebo súbor,
 // ktorý nie je offline variant (bez riadku id="offline-verify", so connect-src alebo fetch) → chyba buildu.
+// Krok S1: náhľad pri zdieľaní – og:site_name, og:url (= canonical, tá istá premenná), og:image (absolútna URL z ORIGIN, aj na
+// onione – iba meta pre crawlery), og:image:width/height/alt (meta.ogImageAlt), twitter:card, twitter:site. Blok ide cez head_extra
+// (ako canonical/hreflang), takže 404 (head_extra '') ho nemá. Odkaz „X“ v pätičke (route.x). Obrázok assets/og-image.jpg sa kopíruje.
 import { readFileSync, writeFileSync, mkdirSync, rmSync, renameSync, existsSync, copyFileSync, statSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -25,9 +28,12 @@ const WEB = resolve(ROOT, process.env.SITE_WEB || 'web');
 const APP = resolve(ROOT, process.env.SITE_APP || join(process.env.APP_DIR || '../SteganosaurusWeb', 'dist/steganosaurus-web.html'));
 const OFFLINE = resolve(ROOT, join(process.env.APP_DIR || '../SteganosaurusWeb', 'dist/steganosaurus-offline.html'));
 const GITHUB = 'https://github.com/Zahorone/Steganosaurus';
+const X = 'https://x.com/SteganosaurusX';
+const X_HANDLE = '@SteganosaurusX';
 const NGINX = resolve(ROOT, process.env.SITE_NGINX || 'deploy/nginx.conf');
 const MODE = process.env.BUILD_LANGS || 'live';
 const ORIGIN = 'https://steganosaurus.org';
+const OG_IMAGE = `${ORIGIN}/assets/og-image.jpg`;   // = web/assets/og-image.jpg, 1200 × 630
 const TARGET = join(ROOT, 'deploy/target.env');
 const ONION_RE = /^[a-z2-7]{56}\.onion$/;   // = deploy/_common.sh
 const TOR_DOWNLOAD = 'https://www.torproject.org/download/';
@@ -206,6 +212,7 @@ function build(tmp) {
     'route.security': SECURITY,
     'route.privacyEn': pathOf(PAGES[1], 'en'),
     'route.github': GITHUB,
+    'route.x': X,
     'route.releases': `${GITHUB}/releases`,
   });
   const pageHref = (page, lang) => (page.id === 'home' && lang === 'sk' ? HOME_SK : pathOf(page, lang));
@@ -267,8 +274,18 @@ function build(tmp) {
       const footer = render(L.footer, lang, vars, what);
       const skPath = page.id === 'home' ? HOME_SK : page.sk;
       // hreflang: všetky postavené jazyky (predvolený build = live) + x-default ako doteraz.
+      const canonicalUrl = `${ORIGIN}${lang === 'sk' ? skPath : path}`;
+      // S1: og:url = canonical (jedna premenná); alt v jazyku stránky.
       const headExtra =
-        `<link rel="canonical" href="${ORIGIN}${lang === 'sk' ? skPath : path}">\n` +
+        '<meta property="og:site_name" content="Steganosaurus">\n' +
+        `<meta property="og:url" content="${esc(canonicalUrl)}">\n` +
+        `<meta property="og:image" content="${OG_IMAGE}">\n` +
+        '<meta property="og:image:width" content="1200">\n' +
+        '<meta property="og:image:height" content="630">\n' +
+        `<meta property="og:image:alt" content="${esc(textOf(lang, 'meta.ogImageAlt'))}">\n` +
+        '<meta name="twitter:card" content="summary_large_image">\n' +
+        `<meta name="twitter:site" content="${X_HANDLE}">\n` +
+        `<link rel="canonical" href="${esc(canonicalUrl)}">\n` +
         BUILT.map((l) => `<link rel="alternate" hreflang="${l.code}" href="${ORIGIN}${pageHref(page, l.code)}">\n`).join('') +
         `<link rel="alternate" hreflang="x-default" href="${ORIGIN}${page.sk}">\n`;
       const html = render(L.layout, lang, {
@@ -315,6 +332,7 @@ function build(tmp) {
   for (const [src, dst] of [
     ['assets/site.css', 'assets/site.css'],
     ['assets/icon-192.png', 'assets/icon-192.png'],
+    ['assets/og-image.jpg', 'assets/og-image.jpg'],   // S1
     ['assets/apple-touch-icon.png', 'assets/apple-touch-icon.png'],
     ['assets/favicon.ico', 'favicon.ico'],
     ['robots.txt', 'robots.txt'],

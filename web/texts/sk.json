@@ -8,6 +8,7 @@
   "foot.tagline": "Steganosaurus – všetko beží vo vašom prehliadači.",
   "foot.onion": "Aj cez Tor: {{onion}}",
   "foot.onionBrowser": "Tor Browser",
+  "meta.ogImageAlt": "Dokumenty sa menia na dáta a skrývajú sa v obrázku. V strede ikona Steganosaura.",
   "home.title": "Steganosaurus – skrytie súboru v obrázku",
   "home.description": "Webová aplikácia, ktorá zašifruje súbor heslom a skryje ho do obrázka PNG alebo BMP. Všetko beží vo vašom prehliadači, heslo ani súbory sa neodosielajú.",
   "home.h1": "Steganosaurus",

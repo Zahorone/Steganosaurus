@@ -50,7 +50,7 @@ const EXTRA = LIVE_LANGS.slice(2).map((l) => l.code);   // L4: ďalšie live jaz
 export const EXPECTED_FILES = [
   ...EXTRA.flatMap((c) => [`${c}/index.html`, `${c}/privacy/index.html`, `${c}/contact/index.html`, `_404/${c}.html`]),
   '.well-known/security.txt', '404.html', 'app/index.html', 'assets/apple-touch-icon.png', 'assets/icon-192.png',
-  'assets/site.css', 'en/contact/index.html', 'en/index.html', 'en/privacy/index.html', 'favicon.ico', 'index.html',
+  'assets/og-image.jpg', 'assets/site.css', 'en/contact/index.html', 'en/index.html', 'en/privacy/index.html', 'favicon.ico', 'index.html',
   'kontakt/index.html', 'robots.txt', 'sukromie/index.html',
 ];
 
@@ -112,6 +112,8 @@ export function checkSite(dir, appSha = sha(readFileSync(DIST_APP))) {
         // G1: odkaz „GitHub“ v pätičke (repozitár) a na Kontakte stiahnutie offline súboru (Releases) – presné adresy.
         if (tag === 'a' && url === 'https://github.com/Zahorone/Steganosaurus') continue;
         if (tag === 'a' && url === 'https://github.com/Zahorone/Steganosaurus/releases' && /(^|\/)(kontakt|contact)\/index\.html$/.test(f)) continue;
+        // S1: odkaz „X“ v pätičke (účet @SteganosaurusX) – presná adresa.
+        if (tag === 'a' && url === 'https://x.com/SteganosaurusX') continue;
         const ok = tag === 'link' && /rel="(canonical|alternate)"/.test(whole) && url.startsWith(`${ORIGIN}/`);
         if (!ok) bad.push(`${f}: nepovolený externý odkaz ${url}`);
         else {

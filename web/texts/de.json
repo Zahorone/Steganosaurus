@@ -8,6 +8,7 @@
   "foot.tagline": "Steganosaurus – alles läuft in Ihrem Browser.",
   "foot.onion": "Auch über Tor: {{onion}}",
   "foot.onionBrowser": "Tor Browser",
+  "meta.ogImageAlt": "Dokumente werden zu Daten und verstecken sich in einem Bild. In der Mitte das Steganosaurus-Symbol.",
   "foot.translationNote_html": "Diese Übersetzung wurde mit Hilfe von KI erstellt. Fehler gefunden? Schreiben Sie an <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>.",
   "home.title": "Steganosaurus – eine Datei in einem Bild verstecken",
   "home.description": "Eine Web-App, die eine Datei mit einem Passwort verschlüsselt und in einem PNG- oder BMP-Bild versteckt. Alles läuft in Ihrem Browser; Passwort und Dateien werden nie gesendet.",

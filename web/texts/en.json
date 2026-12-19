@@ -8,6 +8,7 @@
   "foot.tagline": "Steganosaurus – everything runs in your browser.",
   "foot.onion": "Also on Tor: {{onion}}",
   "foot.onionBrowser": "Tor Browser",
+  "meta.ogImageAlt": "Documents turn into data and hide inside an image. The Steganosaurus icon in the middle.",
   "home.title": "Steganosaurus – hide a file in an image",
   "home.description": "A web app that encrypts a file with a password and hides it in a PNG or BMP image. Everything runs in your browser; your password and files are never sent.",
   "home.h1": "Steganosaurus",

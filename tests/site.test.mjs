@@ -108,8 +108,8 @@ test('M3: úvod SK/EN opisuje počítač aj mobil a oba režimy, mobileSecurity 
   }
 });
 
-test('site/ má presne očakávaných 34 súborov (L4: 7 jazykov)', () => {
-  assert.equal(EXPECTED_FILES.length, 34);
+test('site/ má presne očakávaných 35 súborov (L4: 7 jazykov, S1: og-image.jpg)', () => {
+  assert.equal(EXPECTED_FILES.length, 35);
   assert.deepEqual(walk(join(ROOT, 'site')).sort(), [...EXPECTED_FILES].sort());
 });
 

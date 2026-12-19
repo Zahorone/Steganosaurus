@@ -8,6 +8,7 @@
   "foot.tagline": "Steganosaurus – すべてブラウザ内で動作します。",
   "foot.onion": "Tor からもアクセスできます：{{onion}}",
   "foot.onionBrowser": "Tor Browser",
+  "meta.ogImageAlt": "文書がデータに変わり、画像に隠れます。中央にSteganosaurusのアイコン。",
   "foot.translationNote_html": "AI支援による翻訳です。誤りは<a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>までお知らせください。",
   "home.title": "Steganosaurus – ファイルを画像に隠す",
   "home.description": "ファイルをパスワードで暗号化し、PNG・BMP画像に隠すウェブアプリです。すべてブラウザ内で動作し、パスワードもファイルも送信しません。",
