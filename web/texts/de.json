@@ -77,6 +77,8 @@
   "contact.replyLanguages": "Wir antworten auf Englisch oder Slowakisch.",
   "contact.security.h": "Sicherheitsmeldungen",
   "contact.security.p_html": "Wenn Sie ein Sicherheitsproblem gefunden haben, schreiben Sie an dieselbe Adresse, <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>. Der Kontakt steht auch in der Datei <a href=\"{{route.security}}\">security.txt</a>. Bitte fügen Sie Ihrer Nachricht keine Passwörter oder von Ihnen verschlüsselten Dateien bei.",
+  "contact.support.h": "Unterstützung",
+  "contact.support.p": "Steganosaurus ist kostenlos, ohne Werbung und ohne Tracking. Wenn es Ihnen hilft, können Sie es über Buy Me a Coffee unterstützen (externe Seite):",
   "notfound.h1": "Seite nicht gefunden",
   "notfound.p": "Die angeforderte Seite existiert nicht oder wurde verschoben.",
   "notfound.link": "Zur Startseite"

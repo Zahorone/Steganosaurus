@@ -74,6 +74,8 @@
   "contact.offline.cmdKey": "kľúč",
   "contact.security.h": "Bezpečnostné hlásenia",
   "contact.security.p_html": "Ak ste našli bezpečnostný nedostatok, napíšte na tú istú adresu, <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>. Kontakt je uvedený aj v súbore <a href=\"{{route.security}}\">security.txt</a>. Do správy prosím nevkladajte heslá ani súbory, ktoré ste šifrovali.",
+  "contact.support.h": "Podpora",
+  "contact.support.p": "Steganosaurus je zadarmo, bez reklám a bez sledovania. Ak vám pomáha, môžete ho podporiť cez Buy Me a Coffee (externá stránka):",
   "notfound.h1": "Stránka sa nenašla",
   "notfound.p": "Požadovaná stránka neexistuje alebo sa presunula.",
   "notfound.link": "Na úvodnú stránku"

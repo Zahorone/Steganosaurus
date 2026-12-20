@@ -154,6 +154,10 @@ Vstupný server (reverzná proxy) zapisuje iba chybové a zablokované požiadav
 na automatické blokovanie útokov a riešenie porúch; najneskôr po 8 dňoch sa zmažú, v automatických zálohách servera
 môžu ostať ešte najviac 10 dní. Podrobne: https://steganosaurus.org/sukromie/
 
+## Podpora
+
+Steganosaurus je zadarmo, bez reklám a bez sledovania; ak vám pomáha, môžete ho podporiť cez Buy Me a Coffee: https://buymeacoffee.com/peterdelac
+
 ## Bezpečnosť
 
 Bezpečnostné nedostatky hláste súkromne – pozri [SECURITY.md](SECURITY.md).

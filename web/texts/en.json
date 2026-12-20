@@ -74,6 +74,8 @@
   "contact.offline.cmdKey": "key",
   "contact.security.h": "Security reports",
   "contact.security.p_html": "If you have found a security issue, write to the same address, <a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>. The contact is also listed in the <a href=\"{{route.security}}\">security.txt</a> file. Please do not include passwords or files you have encrypted in your message.",
+  "contact.support.h": "Support",
+  "contact.support.p": "Steganosaurus is free, with no ads and no tracking. If it helps you, you can support it on Buy Me a Coffee (external site):",
   "notfound.h1": "Page not found",
   "notfound.p": "The page you requested does not exist or has moved.",
   "notfound.link": "Go to the home page"

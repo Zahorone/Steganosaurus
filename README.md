@@ -160,6 +160,10 @@ The entry server (reverse proxy) logs only failed and blocked requests, with IP 
 to block attacks automatically and fix malfunctions; these records are deleted after 8 days at the latest, and
 automatic server backups may keep them for up to 10 more days. Details: https://steganosaurus.org/en/privacy/
 
+## Support
+
+Steganosaurus is free, with no ads and no tracking; if it helps you, you can support it on Buy Me a Coffee: https://buymeacoffee.com/peterdelac
+
 ## Security
 
 Please report security issues privately – see [SECURITY.md](SECURITY.md).

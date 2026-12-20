@@ -77,6 +77,8 @@
   "contact.replyLanguages": "英語かスロバキア語で返信します。",
   "contact.security.h": "セキュリティに関する報告",
   "contact.security.p_html": "セキュリティ上の問題は、同じアドレス<a href=\"mailto:zahor@tuta.io\">zahor@tuta.io</a>までご連絡ください（<a href=\"{{route.security}}\">security.txt</a>にも記載）。パスワードや暗号化したファイルは送らないでください。",
+  "contact.support.h": "応援",
+  "contact.support.p": "Steganosaurusは無料で、広告もトラッキングもありません。役に立ったら、Buy Me a Coffee（外部サイト）で応援できます：",
   "notfound.h1": "ページが見つかりません",
   "notfound.p": "ページが存在しないか、移動しました。",
   "notfound.link": "ホームページへ"

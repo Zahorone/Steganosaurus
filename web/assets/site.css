@@ -61,3 +61,4 @@ li { margin: .3rem 0; }
 .minisign code, .minisign-cmd code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; overflow-wrap: anywhere; }
 .minisign code { word-break: break-all; }   /* príkaz sa láme na medzerách, kľúč kdekoľvek */
 .minisign code.key { -webkit-user-select: all; user-select: all; }
+#support a { overflow-wrap: anywhere; }   /* C1: odkaz na podporu sa na úzkom displeji zalomí */
