@@ -27,9 +27,9 @@ Technické podrobnosti:
 
 Všetko ostatné je pre oba režimy rovnaké: náhodná soľ 16 B; z výstupu Argon2id sa cez HKDF-SHA256 odvodia samostatné
 kľúče na šifrovanie, permutáciu slotov a dĺžku; AES-256-GCM s rozmermi obrázka ako pridruženými dátami; vkladanie do LSB.
-Režim sa do obrázka nezapisuje (bez kľúča je viditeľná iba soľ), preto výber na počítači a väčšine iPadov skúša oba
-režimy, najprv iPhone / iPad; na telefóne iba režim iPhone / iPad. Argon2id beží ako WebAssembly (`app/build/argon2.wasm`,
-zostavené z `third_party/argon2`), ostatné cez Web Crypto API prehliadača.
+Režim sa do obrázka nezapisuje (bez kľúča je viditeľná iba soľ), preto výber na webe skúša na počítači a väčšine iPadov
+oba režimy, najprv iPhone / iPad; na telefóne iba režim iPhone / iPad. Argon2id beží ako WebAssembly
+(`app/build/argon2.wasm`, zostavené z `third_party/argon2`), ostatná kryptografia ide cez Web Crypto API prehliadača.
 
 ## Ako overiť, že web beží z tohto zdroja
 
@@ -60,8 +60,9 @@ bash build.sh wasm                 # prepíše app/build/argon2.wasm
 git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
 ```
 
-Otestované 2026-12-19: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0 (clang-2100.5.3.3), Homebrew LLD 23.1.7,
-Homebrew wasi-libc 34, Node.js v26.15.0. Stránka aplikácie aj `argon2.wasm` boli bajtovo zhodné so zverejnenými.
+`argon2.wasm` sa 2026-12-19 podarilo zostaviť bajtovo zhodne s: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0
+(clang-2100.5.3.3), Homebrew LLD 23.1.7, Homebrew wasi-libc 34, Node.js v26.15.0. Stránka aplikácie a offline súbor
+vydania `v2026.12.20` boli 2026-12-22 zostavené z čistého klonu bajtovo zhodne s Node.js v26.15.0.
 
 ## Offline verzia
 
@@ -96,7 +97,7 @@ Platný podpis vypíše `Signature and comment signature verified` a trusted com
 
 Obmedzenia:
 
-- Režim Počítač potrebuje veľa pamäte (Argon2id s 2 GiB); na slabých telefónoch funguje iba režim iPhone / iPad.
+- Režim Počítač potrebuje veľa pamäte (Argon2id s 2 GiB); na telefónoch web ponúka iba režim iPhone / iPad.
 - Na iPhone sa súbor HTML otvorený z aplikácie Súbory nespustí; tam použite https://steganosaurus.org.
 
 ## Build a testy
@@ -108,10 +109,10 @@ bash build.sh site    # web okolo aplikácie (site/: úvod, súkromie, kontakt, 
 bash build.sh test    # node --test v app/ a v koreni repozitára
 ```
 
-Stačí Node.js – bez balíkov, bez `npm install`. V repozitári sú testy, ktoré bežia bez súkromných častí projektu.
-Nie sú tu: testy nezverejneného variantu aplikácie, testy, ktoré potrebujú testovacie vektory a pomocné
-programy (nezverejneného) jadra Mac/iPhone, a testy servera a nasadenia v Dockeri. Štyri zahrnuté testy sa preskočia:
-tri potrebujú súkromný cieľ nasadenia, jeden nezverejnený variant aplikácie.
+Netreba balíky ani `npm install`, stačí Node.js a bežné nástroje macOS uvedené vyššie. V repozitári sú testy, ktoré
+bežia bez súkromných častí projektu. Nie sú tu napríklad: testy nezverejneného variantu aplikácie, testy,
+ktoré potrebujú testovacie vektory a pomocné programy (nezverejneného) jadra Mac/iPhone, a testy servera a nasadenia
+v Dockeri. Štyri zahrnuté testy sa preskočia: tri potrebujú súkromný cieľ nasadenia, jeden nezverejnený variant aplikácie.
 
 ## Štruktúra
 

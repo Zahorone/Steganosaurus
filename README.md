@@ -28,10 +28,10 @@ Technical details:
 
 Everything else is the same for both modes: 16-byte random salt; the Argon2id output is expanded with HKDF-SHA256 into
 separate keys for encryption, slot permutation and length; AES-256-GCM with the image dimensions as associated data;
-LSB embedding. The mode is not stored in the image (without the key nothing but the salt is visible), so on computers
-and most iPads extraction tries both modes, the iPhone / iPad mode first; on phones only the iPhone / iPad mode is
-tried. Argon2id runs as WebAssembly (`app/build/argon2.wasm`, built from `third_party/argon2`), everything else uses
-the browser's Web Crypto API.
+LSB embedding. The mode is not stored in the image (without the key nothing but the salt is visible), so in the web app,
+extraction on computers and most iPads tries both modes, the iPhone / iPad mode first; on phones it tries only the
+iPhone / iPad mode. Argon2id runs as WebAssembly (`app/build/argon2.wasm`, built from `third_party/argon2`), all other
+cryptography uses the browser's Web Crypto API.
 
 ## Verify that the website runs this source
 
@@ -63,8 +63,9 @@ bash build.sh wasm                 # rewrites app/build/argon2.wasm
 git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
 ```
 
-Tested on 2026-12-19 with: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0 (clang-2100.5.3.3), Homebrew LLD 23.1.7,
-Homebrew wasi-libc 34, Node.js v26.15.0. Both the app page and `argon2.wasm` were byte-identical to the published ones.
+`argon2.wasm` was rebuilt byte-identically on 2026-12-19 with: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0
+(clang-2100.5.3.3), Homebrew LLD 23.1.7, Homebrew wasi-libc 34, Node.js v26.15.0. The app page and the offline file of
+release `v2026.12.20` were rebuilt byte-identically from a clean clone on 2026-12-22 with Node.js v26.15.0.
 
 ## Offline version
 
@@ -100,7 +101,7 @@ A valid signature prints `Signature and comment signature verified` and the trus
 
 Limitations:
 
-- Computer mode needs a lot of memory (Argon2id with 2 GiB); on weak phones only the iPhone / iPad mode works.
+- Computer mode needs a lot of memory (Argon2id with 2 GiB); on phones the web app offers only the iPhone / iPad mode.
 - On iPhone the HTML file does not run when opened from the Files app; use https://steganosaurus.org there.
 
 ## Build and tests
@@ -112,9 +113,10 @@ bash build.sh site    # the website around the app (site/: home, privacy, contac
 bash build.sh test    # node --test in app/ and in the repository root
 ```
 
-Only Node.js is needed – no packages, no `npm install`. The repository contains the tests that run without the private
-parts of the project. Not included: tests of an unpublished variant of the app, tests that need the test
-vectors and helper programs of the (unpublished) Mac/iPhone core, and tests of the server and Docker deployment.
+No packages and no `npm install` are needed, only Node.js and the standard macOS tools listed above. The repository
+contains the tests that run without the private parts of the project. Not included, among others: tests of an
+unpublished variant of the app, tests that need the test vectors and helper programs of the (unpublished) Mac/iPhone
+core, and tests of the server and Docker deployment.
 Four included tests are skipped: three need a private deployment target, one the unpublished variant of the app.
 
 ## Repository layout
