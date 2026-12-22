@@ -17,8 +17,8 @@ The key is derived from the password with **Argon2id**. There are two modes:
 - **iPhone / iPad** – a lighter calculation that also works on phones, but makes guessing passwords cheaper for an attacker.
 
 The encrypted file (AES-256-GCM) is spread over the least significant bits of the image's pixels in a password-dependent
-order. A lost password cannot be recovered. Images created in Computer mode are byte-for-byte compatible with the
-Steganosaurus apps for Mac and iPhone; the iPhone / iPad mode is web-only for now.
+order. A lost password cannot be recovered. Images created in either mode are compatible with the Steganosaurus apps for
+Mac, iPhone and iPad, which are not published yet.
 
 Technical details:
 

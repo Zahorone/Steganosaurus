@@ -17,6 +17,7 @@
 // Krok S1: náhľad pri zdieľaní – og:site_name, og:url (= canonical, tá istá premenná), og:image (absolútna URL z ORIGIN, aj na
 // onione – iba meta pre crawlery), og:image:width/height/alt (meta.ogImageAlt), twitter:card, twitter:site. Blok ide cez head_extra
 // (ako canonical/hreflang), takže 404 (head_extra '') ho nemá. Odkaz „X“ v pätičke (route.x). Obrázok assets/og-image.jpg sa kopíruje.
+// Krok N1: odkaz „Mastodon“ v pätičke hneď za X (route.mastodon); rel="me" (overenie profilu Mastodonom) má iba tento odkaz.
 // Krok P1: Kontakt (sekcia Offline verzia) ukáže dva verejné kľúče minisign, ktorými vlastník podpisuje offline súbor –
 // minisign 2 (SLH-DSA, kľúč U0…) a starší Ed25519 (RW…). Build ich číta zo súborov <MINISIGN_DIR>/minisign2.pub
 // a minisign.pub (predvolene docs/; verejný repozitár: koreň), nikdy ručne. Chýbajúci súbor alebo iný tvar (presne dva
@@ -33,6 +34,7 @@ const APP = resolve(ROOT, process.env.SITE_APP || join(process.env.APP_DIR || '.
 const OFFLINE = resolve(ROOT, join(process.env.APP_DIR || '../SteganosaurusWeb', 'dist/steganosaurus-offline.html'));
 const GITHUB = 'https://github.com/Zahorone/Steganosaurus';
 const X = 'https://x.com/SteganosaurusX';
+const MASTODON = 'https://mastodon.social/@Steganosaurus';
 const X_HANDLE = '@SteganosaurusX';
 const NGINX = resolve(ROOT, process.env.SITE_NGINX || 'deploy/nginx.conf');
 const MODE = process.env.BUILD_LANGS || 'live';
@@ -235,6 +237,7 @@ function build(tmp) {
     'route.privacyEn': pathOf(PAGES[1], 'en'),
     'route.github': GITHUB,
     'route.x': X,
+    'route.mastodon': MASTODON,
     'route.releases': `${GITHUB}/releases`,
   });
   const pageHref = (page, lang) => (page.id === 'home' && lang === 'sk' ? HOME_SK : pathOf(page, lang));

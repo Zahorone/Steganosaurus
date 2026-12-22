@@ -7,6 +7,8 @@
 //   C. UI na falošnom DOM (kópia zjednodušeného harnessu z mobil-web.test.mjs): políčko iba pri obrázku > 900 px,
 //      predvolene vypnuté, nápoveda iba pri zapnutí, vkladá sa zmenšený obrázok, vypnutie vráti pôvodný; JPEG pri
 //      výbere = msg.jpegNoData, pri vkladaní ostáva msg.jpegNotSupported.
+//   Krok N1 (doplnené pokrytie dnešného správania, src/ bez zmeny): B5 a C10 = farebný šum ±1 okolo šedej, ktorý po zmenšení
+//      vyjde šedý (P1 MINOR 2); C6 – C9 = súbehy pri čakajúcom fitX (P1 MINOR 3).
 //   D. Texty: nové kľúče v 7 jazykoch, „X“ sa neprekladá, msg.deviceMobile preč, nič sa neukladá.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { Worker } from 'node:worker_threads';
 import vm from 'node:vm';
 import { root, makeRaster, randomData, scriptText, sha256hex } from './helpers.mjs';
-import { encodePNG, loadImage, fitSize, downscaleRGBA } from '../src/image.js';
+import { encodePNG, loadImage, fitSize, downscaleRGBA, allSlotPixelsGray } from '../src/image.js';
 import * as SG1 from '../src/sg1.js';
 
 const BUILD = join(root, 'scripts/build_app_page.sh');
@@ -216,6 +218,38 @@ test('B4 worker fitX: ≤ 900 × 900 = param; šedý a paleta odmietnuté ako pr
   } finally { await W.stop(); }
 });
 
+/** Krok N1: farebný obrázok so šumom ±1 okolo šedej. V každom bloku 2 × 2 je jediná zložka jedného bodu posunutá o ±1, takže
+ *  priemer bloku (posun ±0,25) sa zaokrúhli späť na šedú. Rozmery párne, zmenšenie presne na polovicu. */
+function nearGrayRaster(w, h) {
+  const px = new Uint8Array(w * h * 4).fill(255);
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {
+    const n = (y / 2) * (w / 2) + x / 2, v = 20 + (n * 31) % 200;
+    for (let k = 0; k < 4; k++) px.fill(v, ((y + (k >> 1)) * w + x + (k & 1)) * 4, ((y + (k >> 1)) * w + x + (k & 1)) * 4 + 3);
+    const k = n % 4;
+    px[((y + (k >> 1)) * w + x + (k & 1)) * 4 + n % 3] += (n >> 2) % 2 ? 1 : -1;
+  }
+  return px;
+}
+
+test('B5 (N1, doplnené pokrytie) worker fitX: farebný šum ±1 okolo šedej → zmenšený je celý šedý = unsupportedGrayOrPalette; pôvodný sa vloží a vyberie', async () => {
+  const W = startWorker(workerSource(web));
+  try {
+    await W.call('init', { device: 'desktop' });
+    const w = 1800, h = 1200, rgba = nearGrayRaster(w, h);
+    assert.equal(allSlotPixelsGray(rgba), false, 'pôvodný je farebný');
+    assert.equal(allSlotPixelsGray(downscaleRGBA(rgba, w, h, 900, 600)), true, 'zmenšený je celý šedý');
+    const png = await encodePNG(rgba, w, h);
+    const i = await W.call('inspect', { image: ab(png) });
+    assert.deepEqual([i.width, i.height, i.slotCount], [w, h, w * h * 3], 'pôvodný prejde kontrolou pri výbere obrázka');
+    assert.deepEqual(await rejects(W.call('fitX', { image: ab(png) })), { code: 'unsupportedGrayOrPalette' });
+    const data = randomData(5000, 'N1');
+    const e = await W.call('embed', { data: ab(data), name: 'n1.bin', image: ab(png), password: 'heslo', profile: 'mobile' });
+    const x = await W.call('extract', { image: ab(u8(e.png)), password: 'heslo', profiles: ['mobile', 'full'] });
+    assert.equal(x.name, 'n1.bin');
+    assert.equal(sha256hex(u8(x.data)), sha256hex(data));
+  } finally { await W.stop(); }
+});
+
 /* ==================================================================== C. UI (falošný DOM) */
 class El {
   constructor(doc, tag, id) {
@@ -283,12 +317,13 @@ class FakeFile {
   async arrayBuffer() { return this.bytes.buffer.slice(this.bytes.byteOffset, this.bytes.byteOffset + this.bytes.byteLength); }
 }
 /** Falošný Worker: inspect odpovie rozmermi z `dims` (podľa prvého bajtu obrázka), capacity = slotCount / 8 − meno;
- *  ostatné príkazy (fitX, embed, extract) čakajú na test. */
+ *  ostatné príkazy (fitX, embed, extract) čakajú na test. Krok N1: príkazy v poli dims.hold tiež čakajú na test. */
 function fakeWorkerClass(workers, dims) {
   return class FakeWorker {
     constructor() { this.msgs = []; workers.push(this); }
     postMessage(m) {
       this.msgs.push(m);
+      if (dims.hold && dims.hold.includes(m.cmd)) return;
       if (m.cmd === 'inspect') {
         const k = new Uint8Array(m.image)[0];
         if (dims[k] && dims[k].error) this.reply(m.id, dims[k].error, false);
@@ -445,6 +480,183 @@ test('C5 UI: JPEG pri výbere = msg.jpegNoData (7 jazykov); pri vkladaní ostáv
   P.type('x-pw', 'heslo'); P.$('x-go').click(); await flush();
   P.worker.answer('extract', { code: 'unreadableImage' }, false); await flush();
   assert.equal(P.$('x-result').textContent, SK['msg.unreadableImage']);
+});
+
+/* ---------- Krok N1: doplnené pokrytie súbehov (dnešné správanie; prejdú aj pred N1, src/ sa nemenil) ---------- */
+const ORIG2 = [2, 7, 7, 7];
+/** Stránka s obrázkom 4032 × 3024, súborom a heslami; „Pre X“ zapnuté a fitX čaká na odpoveď. */
+async function pendingFit(dims = { ...DIMS }) {
+  const P = await loadPage(web, { dims });
+  P.dims = dims;
+  P.detail = () => P.$('e-img-detail').textContent;
+  P.pws = () => { P.type('e-pw1', 'heslo'); P.type('e-pw2', 'heslo'); };
+  P.embedMsg = async () => { P.$('e-go').click(); await flush(); const [m] = P.worker.pending('embed'); assert.ok(m, 'embed odoslaný'); return m; };
+  P.pick('e-img-input', imageFile(2)); await flush();
+  P.pick('e-file-input', new FakeFile('a.txt', new Uint8Array([1]))); await flush();
+  P.pws();
+  P.forX(true); await flush();
+  assert.equal(P.worker.pending('fitX').length, 1, 'fitX čaká');
+  assert.equal(P.detail(), SK['ui.slot.loading']);
+  return P;
+}
+const imgBytes = (m) => [...new Uint8Array(m.image)];
+
+test('C6 (N1, doplnené pokrytie) súbeh: nový obrázok počas fitX → neskorý výsledok ani chyba sa pri novom obrázku neprejavia', async () => {
+  for (const [result, ok] of [[FIT, true], [{ code: 'outOfMemory' }, false]]) {
+    // Nový obrázok je už načítaný, keď príde starý fitX.
+    let P = await pendingFit();
+    P.pick('e-img-input', imageFile(4, 'nova.png')); await flush();
+    P.worker.answer('fitX', result, ok); await flush();
+    assert.match(P.detail(), /^899 × 1200 px · /);
+    assert.equal(P.$('e-img-name').textContent, 'nova.png');
+    assert.equal(P.$('e-forx').checked, false);
+    assert.equal(P.$('e-forx').disabled, false);
+    assert.equal(P.$('e-forx-hint').hidden, true);
+    assert.equal(P.$('e-img-notes').textContent, '', 'bez hlášky starej operácie');
+    assert.deepEqual(imgBytes(await P.embedMsg()), [4, 7, 7, 7], 'vkladá sa nový obrázok');
+    P.worker.answer('embed', { code: 'cancelled' }, false); await flush();
+    // Zapnutie pri novom obrázku zmenšuje nový obrázok, starý zmenšený sa nepoužije.
+    P.forX(true); await flush();
+    assert.deepEqual(P.worker.pending('fitX').map(imgBytes), [[4, 7, 7, 7]]);
+
+    // Starý fitX príde, kým sa nový obrázok ešte načítava.
+    P = await pendingFit();
+    P.dims.hold = ['inspect'];
+    P.pick('e-img-input', imageFile(4)); await flush();
+    P.worker.answer('fitX', result, ok); await flush();
+    assert.equal(P.detail(), SK['ui.slot.loading'], 'stále sa načítava nový');
+    assert.equal(P.$('e-go').disabled, true);
+    assert.equal(P.$('e-img-notes').textContent, '');
+    P.worker.answer('inspect', DIMS[4]); await flush();
+    assert.match(P.detail(), /^899 × 1200 px · /);
+    assert.equal(P.$('e-forx').checked, false);
+
+    // Nový obrázok je malý: voľba ostane skrytá.
+    P = await pendingFit();
+    P.pick('e-img-input', imageFile(1)); await flush();
+    P.worker.answer('fitX', result, ok); await flush();
+    assert.match(P.detail(), /^80 × 60 px · /);
+    assert.equal(P.$('e-forx-l').hidden, true);
+    assert.equal(P.$('e-forx-hint').hidden, true);
+  }
+});
+
+test('C7 (N1, doplnené pokrytie) súbeh: zmena súboru počas fitX → zmenšený obrázok s novým súborom, kapacita zo zmenšeného (nie z pôvodného ani zo starého súboru)', async () => {
+  // Súbor sa zmestí do pôvodného obrázka, do zmenšeného nie.
+  const big = new Uint8Array(300000), capFit = Math.floor(FIT.slotCount / 8) - 20;
+  assert.ok(big.length > capFit && big.length < Math.floor(DIMS[2].slotCount / 8) - 20);
+  let P = await pendingFit();
+  P.pick('e-file-input', new FakeFile('velky.bin', big)); await flush();
+  assert.equal(P.detail(), SK['ui.slot.loading'], 'zmena súboru nezruší zmenšovanie');
+  assert.equal(P.$('e-go').disabled, true, 'počas zmenšovania sa nevkladá');
+  P.worker.answer('fitX', FIT); await flush();
+  assert.match(P.detail(), /^900 × 675 px · /);
+  assert.ok(P.detail().endsWith(P.ctx.SGApp.formatSize(capFit)), 'kapacita zo zmenšeného');
+  assert.equal(P.$('e-file-name').textContent, 'velky.bin');
+  assert.equal(P.$('e-go').disabled, true, 'do zmenšeného sa nezmestí');
+  assert.notEqual(P.$('e-file-notes').textContent, '', 'hláška o kapacite');
+  P.pick('e-file-input', new FakeFile('b.txt', new Uint8Array([9, 9]))); await flush();
+  const m = await P.embedMsg();
+  assert.deepEqual([imgBytes(m), m.name, [...new Uint8Array(m.data)]], [[...FIT.png], 'b.txt', [9, 9]]);
+
+  // Zmena súboru, keď sa po fitX čaká na kapacitu pre starý súbor: neskorá odpoveď sa k novému súboru nepriradí.
+  P = await pendingFit();
+  P.dims.hold = ['capacity'];
+  P.worker.answer('fitX', FIT); await flush();
+  P.worker.answer('capacity', { capacity: capFit + 20 }); await flush();   // bez mena
+  assert.deepEqual(P.worker.pending('capacity').map((c) => c.name), ['a.txt']);
+  P.pick('e-file-input', new FakeFile('velky.bin', big)); await flush();
+  assert.deepEqual(P.worker.pending('capacity').map((c) => [c.name, c.slotCount]), [['a.txt', FIT.slotCount], ['velky.bin', FIT.slotCount]]);
+  P.worker.answer('capacity', { capacity: 10 ** 9 }); await flush();       // starý súbor
+  assert.equal(P.$('e-go').disabled, true, 'kapacita starého súboru nepovolí vloženie nového');
+  P.worker.answer('capacity', { capacity: capFit }); await flush();
+  assert.ok(P.detail().endsWith(P.ctx.SGApp.formatSize(capFit)));
+  assert.equal(P.$('e-go').disabled, true);
+});
+
+test('C8 (N1, doplnené pokrytie) súbeh: záložka sa počas fitX neprepne (klik ani klávesy); po prepnutí a návrate je Vložiť prázdne a neskorá kapacita sa neprejaví', async () => {
+  const key = (P, k) => P.$('tab-embed').parentElement.dispatch('keydown', { key: k });
+  let P = await pendingFit();
+  assert.deepEqual([P.$('tab-embed').disabled, P.$('tab-extract').disabled], [true, true]);
+  P.$('tab-extract').click(); key(P, 'ArrowRight'); key(P, 'End'); await flush();
+  assert.equal(P.$('tab-embed').getAttribute('aria-selected'), 'true');
+  assert.equal(P.$('panel-embed').hidden, false);
+  P.worker.answer('fitX', FIT); await flush();
+  assert.match(P.detail(), /^900 × 675 px · /, 'zmenšenie dobehne');
+  assert.equal(P.$('tab-extract').disabled, false);
+
+  // Po fitX sa ešte čaká na kapacitu s menom; klávesou sa už prepnúť dá.
+  P = await pendingFit();
+  P.dims.hold = ['capacity'];
+  P.worker.answer('fitX', FIT); await flush();
+  P.worker.answer('capacity', { capacity: 227812 }); await flush();
+  key(P, 'ArrowRight'); await flush();
+  assert.equal(P.$('tab-extract').getAttribute('aria-selected'), 'true');
+  P.worker.answer('capacity', { capacity: 227792 }); await flush();
+  P.dims.hold = [];
+  P.$('tab-embed').click(); await flush();
+  assert.equal(P.$('tab-embed').getAttribute('aria-selected'), 'true');
+  assert.equal(P.detail(), '');
+  assert.equal(P.$('e-img-name').textContent, SK['ui.slot.imagePlaceholder']);
+  assert.equal(P.$('e-forx-l').hidden, true);
+  assert.equal(P.$('e-go').disabled, true);
+  P.pick('e-img-input', imageFile(4)); await flush();
+  assert.match(P.detail(), /^899 × 1200 px · /);
+  assert.equal(P.$('e-forx').checked, false, 'nový obrázok po návrate: voľba vypnutá');
+});
+
+test('C9 (N1, doplnené pokrytie) chyba capacity po fitX: bez mena → voľba sa vypne a vkladá sa pôvodný; pre meno súboru → hláška pri súbore, vložiť sa nedá', async () => {
+  let P = await pendingFit();
+  P.dims.hold = ['capacity'];
+  P.worker.answer('fitX', FIT); await flush();
+  assert.deepEqual(P.worker.pending('capacity').map((c) => [c.name, c.slotCount]), [['', FIT.slotCount]]);
+  P.dims.hold = [];
+  P.worker.answer('capacity', { code: 'outOfMemory' }, false); await flush();
+  assert.equal(P.$('e-forx').checked, false);
+  assert.equal(P.$('e-forx').disabled, false);
+  assert.equal(P.$('e-forx-hint').hidden, true);
+  assert.equal(P.$('e-img-notes').textContent, SK['msg.outOfMemory']);
+  assert.match(P.detail(), /^4032 × 3024 px · /);
+  assert.deepEqual(imgBytes(await P.embedMsg()), ORIG2, 'vkladá sa pôvodný');
+  P.worker.answer('embed', { code: 'cancelled' }, false); await flush();
+  P.forX(true); await flush();
+  assert.deepEqual(P.worker.pending('fitX').map(imgBytes), [ORIG2], 'nedokončené zmenšenie sa nepamätá, počíta sa znova');
+
+  // Chyba capacity starého obrázka po výbere nového sa neprejaví.
+  P = await pendingFit();
+  P.dims.hold = ['capacity'];
+  P.worker.answer('fitX', FIT); await flush();
+  P.dims.hold = [];
+  P.pick('e-img-input', imageFile(4)); await flush();
+  P.worker.answer('capacity', { code: 'outOfMemory' }, false); await flush();
+  assert.match(P.detail(), /^899 × 1200 px · /);
+  assert.equal(P.$('e-img-notes').textContent, '');
+  assert.equal(P.$('e-go').disabled, false);
+
+  // Chyba druhej capacity (s menom súboru): zmenšený ostáva, chyba je pri súbore; nový súbor ju odstráni.
+  P = await pendingFit();
+  P.dims.hold = ['capacity'];
+  P.worker.answer('fitX', FIT); await flush();
+  P.worker.answer('capacity', { capacity: 227812 }); await flush();
+  P.dims.hold = [];
+  P.worker.answer('capacity', { code: 'outOfMemory' }, false); await flush();
+  assert.match(P.detail(), /^900 × 675 px · /);
+  assert.equal(P.$('e-forx').checked, true);
+  assert.equal(P.$('e-file-notes').textContent, SK['msg.outOfMemory']);
+  assert.equal(P.$('e-go').disabled, true);
+  P.pick('e-file-input', new FakeFile('b.txt', new Uint8Array([9]))); await flush();
+  assert.deepEqual(imgBytes(await P.embedMsg()), [...FIT.png]);
+});
+
+test('C10 (N1, doplnené pokrytie) UI: zmenšený vyjde šedý → voľba sa vypne s hláškou o šedom obrázku a vkladá sa pôvodný', async () => {
+  const P = await pendingFit();
+  P.worker.answer('fitX', { code: 'unsupportedGrayOrPalette' }, false); await flush();
+  assert.equal(P.$('e-forx').checked, false);
+  assert.equal(P.$('e-forx-hint').hidden, true);
+  assert.equal(P.$('e-img-notes').textContent, SK['msg.unsupportedGrayOrPalette']);
+  assert.match(P.detail(), /^4032 × 3024 px · /);
+  assert.equal(P.$('e-go').disabled, false);
+  assert.deepEqual(imgBytes(await P.embedMsg()), ORIG2);
 });
 
 /* ==================================================================== D. texty a zásady */

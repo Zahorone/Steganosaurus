@@ -54,7 +54,7 @@ test('G1 pätička: každá stránka webu (domov, súkromie, kontakt × 7 jazyko
     const foot = footOf(read(join(out, f)));
     assert.equal(count(foot, `<a href="${REPO}">GitHub</a>`), 1, f);
     assert.equal(count(foot, 'github.com'), 1, f);
-    assert.match(foot, new RegExp(`<a href="/\\.well-known/security\\.txt">security\\.txt</a> · <a href="${REPO}">GitHub</a> · <a href="https://x.com/SteganosaurusX">X</a></p>`), f);   // S1: za GitHub odkaz X
+    assert.match(foot, new RegExp(`<a href="/\\.well-known/security\\.txt">security\\.txt</a> · <a href="${REPO}">GitHub</a> · <a href="https://x.com/SteganosaurusX">X</a> · <a href="https://mastodon\\.social/@Steganosaurus" rel="me">Mastodon</a></p>`), f);   // S1: za GitHub odkaz X, N1: za X Mastodon
   }
   // 404 nemá pätičku (rozhodnutie T2) – ani odkaz.
   assert.equal(count(read(join(out, '404.html')), 'github.com'), 0);

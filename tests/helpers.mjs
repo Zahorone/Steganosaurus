@@ -123,6 +123,8 @@ export function checkSite(dir, appSha = sha(readFileSync(DIST_APP))) {
         if (tag === 'a' && url === 'https://github.com/Zahorone/Steganosaurus/releases' && /(^|\/)(kontakt|contact)\/index\.html$/.test(f)) continue;
         // S1: odkaz „X“ v pätičke (účet @SteganosaurusX) – presná adresa.
         if (tag === 'a' && url === 'https://x.com/SteganosaurusX') continue;
+        // N1: odkaz „Mastodon“ v pätičke (účet @Steganosaurus) – presná adresa, nie celá doména.
+        if (tag === 'a' && url === 'https://mastodon.social/@Steganosaurus') continue;
         // C1: odkaz na podporu (Buy Me a Coffee) iba na stránke Kontakt – presná adresa.
         if (tag === 'a' && url === 'https://buymeacoffee.com/peterdelac' && /(^|\/)(kontakt|contact)\/index\.html$/.test(f)) continue;
         const ok = tag === 'link' && /rel="(canonical|alternate)"/.test(whole) && url.startsWith(`${ORIGIN}/`);

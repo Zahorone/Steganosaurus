@@ -16,8 +16,8 @@ Kľúč sa z hesla odvodí funkciou **Argon2id**. Sú dva režimy:
 - **iPhone / iPad** – ľahší výpočet, funguje aj na mobile; útočník v ňom však skúša heslá lacnejšie.
 
 Zašifrovaný súbor (AES-256-GCM) sa rozloží do najnižších bitov pixelov obrázka v poradí, ktoré závisí od hesla.
-Stratené heslo sa nedá obnoviť. Obrázky z režimu Počítač sú bajt po bajte zhodné s formátom aplikácií Steganosaurus
-pre Mac a iPhone; režim iPhone / iPad je zatiaľ iba na webe.
+Stratené heslo sa nedá obnoviť. Obrázky z oboch režimov sú kompatibilné s aplikáciami Steganosaurus pre Mac, iPhone
+a iPad, ktoré zatiaľ nie sú zverejnené.
 
 Technické podrobnosti:
 
