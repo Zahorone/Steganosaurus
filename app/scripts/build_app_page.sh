@@ -33,11 +33,13 @@
 # spojenia), v päte okrem značky zostavy riadok ui.footer.offlineVerify s DVOMA jedinými povolenými absolútnymi odkazmi
 # (OFFLINE_SITE, OFFLINE_REPO); .csp.txt sa nezapisuje. Kľúče ui.footer.offline* sú v i18n/*.json, ale do variantu web sa
 # nevkladajú (ich riadky sa pred vložením vynechajú), aby výstup web ostal bajtovo bez zmeny.
+# Krok Org SG2b (iba web a offline): modul src/sg2.js a build/sg2.wasm (scripts/build_sg2_wasm.sh) so SHA-256 v SG_PAGE.
 set -euo pipefail
 WEB="$(cd "$(dirname "$0")/.." && pwd)"
 WASM="$WEB/build/argon2.wasm"
+SG2_WASM="$WEB/build/sg2.wasm"   # iba web a offline (krok Org SG2b); artefakt SG2 nepozná
 TARGET="${TARGET:-artifact}"
-WEB_VERSION="0.10"   # značka zostavy webového variantu = číslo kroku Org (krok 07 → 0.07, krok M2 → 0.08, krok M3 → 0.09, krok L1 → 0.10); text z i18n (ui.footer.buildMark)
+WEB_VERSION="0.11"   # značka zostavy webového variantu = číslo kroku Org (krok 07 → 0.07, krok M2 → 0.08, krok M3 → 0.09, krok L1 → 0.10, krok SG2b → 0.11); text z i18n (ui.footer.buildMark)
 OFFLINE_SITE='https://steganosaurus.org'
 OFFLINE_REPO='https://github.com/Zahorone/Steganosaurus'
 case "$TARGET" in
@@ -62,14 +64,17 @@ CSP_TXT="${OUT%.html}.csp.txt"   # iba web (offline: iba dočasný súbor, nezap
 [ "$WEBLIKE" != 1 ] || [ "$CSP_TXT" != "$OUT" ] || { echo "STOP: OUT musí končiť .html (vedľa sa zapíše .csp.txt)" >&2; exit 1; }
 LIMIT=$((16 * 1024 * 1024))
 [ -f "$WASM" ] || { echo "Chýba $WASM – najprv scripts/build_argon2_wasm.sh" >&2; exit 1; }
+[ "$WEBLIKE" != 1 ] || [ -f "$SG2_WASM" ] || { echo "Chýba $SG2_WASM – najprv scripts/build_sg2_wasm.sh" >&2; exit 1; }
 [ -f "$TPL" ] || { echo "STOP: chýba $TPL" >&2; exit 1; }
 
 # Vkladaný text nesmie ukončiť ani otvoriť <script>, ani otvoriť HTML komentár.
-for f in kdf.js image.js sg1.js steg.js loader.js app-util.js app-worker.js; do
+SG2_FILE=""; SG2_MARK=""
+if [ "$WEBLIKE" = 1 ]; then SG2_FILE="sg2.js"; SG2_MARK="SG2_JS"; fi
+for f in kdf.js image.js sg1.js $SG2_FILE steg.js loader.js app-util.js app-worker.js; do
   [ -f "$SRC/$f" ] || { echo "STOP: chýba ${SRC#$WEB/}/$f" >&2; exit 1; }
   if grep -qiE '</script|<script|<!--' "$SRC/$f"; then echo "STOP: ${SRC#$WEB/}/$f obsahuje <script, </script alebo <!--" >&2; exit 1; fi
 done
-for m in KDF_JS IMAGE_JS SG1_JS STEG_JS LOADER_JS PAGE_DATA APP_UTIL_JS APP_WORKER_JS I18N; do
+for m in KDF_JS IMAGE_JS SG1_JS $SG2_MARK STEG_JS LOADER_JS PAGE_DATA APP_UTIL_JS APP_WORKER_JS I18N; do
   [ "$(grep -c "^//@@${m}@@\$" "$TPL")" = 1 ] || { echo "STOP: šablóna nemá práve jednu značku //@@${m}@@" >&2; exit 1; }
 done
 
@@ -267,6 +272,10 @@ fi
   printf 'target: "%s",\n' "$PAGE_TARGET"
   printf 'wasmBase64: "%s",\n' "$(base64 -i "$WASM" | tr -d '\n')"
   printf 'wasmSha256: "%s",\n' "$(shasum -a 256 "$WASM" | cut -d' ' -f1)"
+  if [ "$WEBLIKE" = 1 ]; then
+    printf 'sg2WasmBase64: "%s",\n' "$(base64 -i "$SG2_WASM" | tr -d '\n')"
+    printf 'sg2WasmSha256: "%s",\n' "$(shasum -a 256 "$SG2_WASM" | cut -d' ' -f1)"
+  fi
   printf '};\n'
 } > "$DATA"
 
@@ -280,6 +289,7 @@ awk -v src="$SRC" -v data="$DATA" -v i18n="$I18N_INLINE" -v target="$PAGE_TARGET
   $0 == "//@@KDF_JS@@"        { inc(src "/kdf.js");        next }
   $0 == "//@@IMAGE_JS@@"      { inc(src "/image.js");      next }
   $0 == "//@@SG1_JS@@"        { inc(src "/sg1.js");        next }
+  $0 == "//@@SG2_JS@@"        { inc(src "/sg2.js");        next }
   $0 == "//@@STEG_JS@@"       { inc(src "/steg.js");       next }
   $0 == "//@@LOADER_JS@@"     { inc(src "/loader.js");     next }
   $0 == "//@@APP_UTIL_JS@@"   { inc(src "/app-util.js");   next }
@@ -302,7 +312,7 @@ if grep -q '//@@' "$OUT.tmp"; then echo "STOP: v stránke ostala značka //@@" >
 if [ "$WEBLIKE" = 1 ]; then
   # CSP s hashmi (krok Org 03, bod 22): spúšťané inline skripty = <script id="…"> bez type; bloky text/plain
   # a application/json sa nespúšťajú. Zoznam id je pevný (iný/chýbajúci skript, atribút on…= alebo src= = STOP).
-  # Navyše hash záložného zväzku modulov (SGLoader.bundle z textov mod-image/sg1/steg), ktorý stránka v hlavnom
+  # Navyše hash záložného zväzku modulov (SGLoader.bundle z textov mod-image/sg1/sg2/steg), ktorý stránka v hlavnom
   # vlákne vloží ako inline skript, keď sa Worker nedá spustiť. Hash = SHA-256 textu medzi <script…> a </script>.
   node - "$OUT.tmp" "$CSP_TXT.tmp" "$BUILT_CODES" <<'JS' || { echo "STOP: CSP s hashmi sa nedala zostaviť (pozri vyššie)" >&2; exit 1; }
 const fs = require('node:fs'), crypto = require('node:crypto'), vm = require('node:vm');
@@ -310,7 +320,7 @@ const [file, cspOut, builtCodes] = process.argv.slice(2);
 const fail = (m) => { console.error('STOP: ' + m); process.exit(1); };
 let html = fs.readFileSync(file, 'utf8');
 const RUN = ['kdf-src', 'loader-src', 'page-data', 'app-util', 'app-worker', 'app-ui'];
-const DATA = { 'mod-image': 'text/plain', 'mod-sg1': 'text/plain', 'mod-steg': 'text/plain', 'worker-glue': 'text/plain',
+const DATA = { 'mod-image': 'text/plain', 'mod-sg1': 'text/plain', 'mod-sg2': 'text/plain', 'mod-steg': 'text/plain', 'worker-glue': 'text/plain',
   'i18n-langs': 'application/json' };
 for (const c of builtCodes.split(' ')) DATA['i18n-' + c] = 'application/json';   // L1: bloky textov postavených jazykov
 const opens = [...html.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
@@ -328,10 +338,10 @@ const outside = html.replace(/<script\b[\s\S]*?<\/script>/gi, '').replace(/<styl
 if (/<[a-z][^>]*\son[a-z]+\s*=/i.test(outside)) fail('inline obsluha udalosti (on…=) – hash ju nepovolí');
 if (/<[a-z][^>]*\s(src|href)\s*=\s*"?javascript:/i.test(outside)) fail('javascript: adresa');
 const h = (s) => "'sha256-" + crypto.createHash('sha256').update(s, 'utf8').digest('base64') + "'";
-// Záložný zväzok: presne ako stránka (window.SGLoader.bundle({image, sg1, steg}) z textContent blokov).
+// Záložný zväzok: presne ako stránka (window.SGLoader.bundle({image, sg1, sg2, steg}) z textContent blokov).
 const ctx = vm.createContext({});
 vm.runInContext(text['loader-src'], ctx);
-const bundle = ctx.SGLoader.bundle({ image: text['mod-image'], sg1: text['mod-sg1'], steg: text['mod-steg'] });
+const bundle = ctx.SGLoader.bundle({ image: text['mod-image'], sg1: text['mod-sg1'], sg2: text['mod-sg2'], steg: text['mod-steg'] });
 const hashes = RUN.map((id) => h(text[id])).concat([h(bundle)]);
 if (new Set(hashes).size !== hashes.length) fail('zdvojený hash');
 const marker = '@@SCRIPT_HASHES@@';

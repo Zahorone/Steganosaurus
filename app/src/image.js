@@ -34,6 +34,12 @@ export class ImageError extends Error {
 
 const unreadable = (why) => new ImageError('unreadableImage', why);
 
+/** V `catch`: nedostatok pamäte (RangeError, QuotaExceededError) prejde ďalej ako RangeError (krok Org SG2b-1). */
+function passOutOfMemory(e) {
+  if (e instanceof RangeError) throw e;
+  if (e && e.name === 'QuotaExceededError') throw new RangeError(e.message);
+}
+
 // ------------------------------------------------------------------ CRC-32 (PNG)
 
 const CRC_TABLE = (() => {
@@ -322,8 +328,8 @@ async function inflateExact(parts, size) {
   })();
   try {
     await Promise.all([reading, writing]);
-  } catch {
-    if (!overflow) { out.fill(0); throw unreadable('poškodený zlib prúd'); }
+  } catch (e) {
+    if (!overflow) { out.fill(0); passOutOfMemory(e); throw unreadable('poškodený zlib prúd'); }
   }
   if (overflow || n !== size) {
     out.fill(0);
@@ -638,6 +644,7 @@ export async function encodePNG(rgba, width, height) {
     for (const part of outParts) { compressed.set(part, n); n += part.length; }
   } catch (e) {
     if (e instanceof ImageError) throw e;
+    passOutOfMemory(e);
     throw new ImageError('writeFailed', String(e && e.message));
   }
 

@@ -37,6 +37,8 @@
   "home.know.mobileSecurity": "Verwenden Sie für vertrauliche Dateien den Modus Computer und ein langes Passwort.",
   "home.know.password": "Ein verlorenes Passwort lässt sich nicht wiederherstellen. Ohne es kann die versteckte Datei nicht extrahiert werden.",
   "home.know.recompress": "Senden Sie das Bild mit der versteckten Datei nicht über Dienste, die Bilder neu komprimieren oder verändern (zum Beispiel manche Messenger und soziale Netzwerke). Die versteckte Datei ginge verloren.",
+  "home.know.sg1": "Bilder, die mit der Webversion 0.10 oder älter erstellt wurden, verwenden das alte Format SG1. Wer dessen Aufbau kennt, kann bei vielen davon auch ohne Passwort feststellen, dass das Bild etwas enthält. Der Inhalt der Datei bleibt verschlüsselt. Das neue Format SG2 behebt diese Schwachstelle, garantiert aber ebenfalls nicht, dass niemand eine versteckte Datei bemerkt. Aus alten Bildern lassen sich Dateien weiterhin extrahieren.",
+  "home.know.photo": "Am besten eignen sich ein detailreiches Foto und eine möglichst kleine Datei, höchstens etwa 1 % der Kapazität. Auch das garantiert nicht, dass sie niemand bemerkt. War das Foto ursprünglich ein JPEG, verkleinern Sie es zuerst, zum Beispiel mit der Option „Für X“.",
   "privacy.title": "Datenschutz – Steganosaurus",
   "privacy.description": "Was die Website Steganosaurus mit Ihren Daten macht und was nicht: Passwort und Dateien werden nie gesendet, gezählt werden nur Besuche und heruntergeladene Dateien.",
   "privacy.h1": "Datenschutz",

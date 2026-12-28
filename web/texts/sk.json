@@ -36,6 +36,8 @@
   "home.know.mobileSecurity": "Pre citlivé súbory použite režim Počítač a dlhé heslo.",
   "home.know.password": "Stratené heslo sa nedá obnoviť. Skrytý súbor sa bez neho nedá vybrať.",
   "home.know.recompress": "Obrázok so skrytým súborom neposielajte cez služby, ktoré obrázky prekomprimujú alebo upravujú (napríklad niektoré komunikátory a sociálne siete). Skrytý súbor by sa stratil.",
+  "home.know.sg1": "Obrázky vytvorené vo verzii webu 0.10 a staršej používajú starý formát SG1. Kto pozná jeho stavbu, vie pri mnohých z nich aj bez hesla zistiť, že v obrázku niečo je. Obsah súboru ostáva zašifrovaný. Nový formát SG2 túto slabinu opravuje, ani on však nezaručuje, že si skrytý súbor nikto nevšimne. Staré obrázky sa dajú vybrať aj naďalej.",
+  "home.know.photo": "Na ukrytie je najlepšia fotka s detailmi a čo najmenší súbor, najviac asi 1 % kapacity. Ani to nezaručuje, že si ho nikto nevšimne. Ak bola fotka pôvodne JPEG, najprv ju zmenšite, napríklad voľbou Pre X.",
   "privacy.title": "Súkromie – Steganosaurus",
   "privacy.description": "Čo stránka Steganosaurus robí a nerobí s vašimi údajmi: heslo ani súbory sa neodosielajú, počítajú sa iba návštevy a stiahnuté súbory.",
   "privacy.h1": "Súkromie",

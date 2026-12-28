@@ -8,16 +8,17 @@ s tým istým heslom sa súbor dá znova vybrať. Všetko beží v prehliadači 
 
 English: [README.md](README.md)
 
-## Formát SG1 v kocke
+## Formát SG2 v kocke
 
 Kľúč sa z hesla odvodí funkciou **Argon2id**. Sú dva režimy:
 
 - **Počítač** – najsilnejšia ochrana, na počítači predvolený.
 - **iPhone / iPad** – ľahší výpočet, funguje aj na mobile; útočník v ňom však skúša heslá lacnejšie.
 
-Zašifrovaný súbor (AES-256-GCM) sa rozloží do najnižších bitov pixelov obrázka v poradí, ktoré závisí od hesla.
-Stratené heslo sa nedá obnoviť. Obrázky z oboch režimov sú kompatibilné s aplikáciami Steganosaurus pre Mac, iPhone
-a iPad, ktoré zatiaľ nie sú zverejnené.
+Zašifrovaný súbor (AES-256-GCM) sa skryje do najnižších bitov pixelov obrázka. SG2 mení menej hodnôt ako starší SG1 a
+uprednostňuje miesta s detailmi, kde je zmena menej nápadná. Poradie pixelov závisí od hesla. Stratené heslo sa nedá
+obnoviť. Obrázky z oboch režimov sú kompatibilné s aplikáciami Steganosaurus pre Mac, iPhone a iPad, ktoré zatiaľ nie
+sú zverejnené.
 
 Technické podrobnosti:
 
@@ -26,43 +27,78 @@ Technické podrobnosti:
 | Argon2id (verzia 0x13, výstup 32 B) | m = 2 097 152 KiB (2 GiB), t = 1, p = 4 | m = 262 144 KiB (256 MiB), t = 1, p = 4 |
 
 Všetko ostatné je pre oba režimy rovnaké: náhodná soľ 16 B; z výstupu Argon2id sa cez HKDF-SHA256 odvodia samostatné
-kľúče na šifrovanie, permutáciu slotov a dĺžku; AES-256-GCM s rozmermi obrázka ako pridruženými dátami; vkladanie do LSB.
-Režim sa do obrázka nezapisuje (bez kľúča je viditeľná iba soľ), preto výber na webe skúša na počítači a väčšine iPadov
-oba režimy, najprv iPhone / iPad; na telefóne iba režim iPhone / iPad. Argon2id beží ako WebAssembly
-(`app/build/argon2.wasm`, zostavené z `third_party/argon2`), ostatná kryptografia ide cez Web Crypto API prehliadača.
+kľúče na šifrovanie, poradie pixelov a dĺžku; AES-256-GCM s rozmermi obrázka ako pridruženými dátami; vkladanie
+zmenami o ±1 so syndrómovo-trelisovým kódom a cenami HILL. Soľ aj dĺžka idú cez ten istý kód, na pixely s verejne
+známou polohou. Režim ani formát sa do obrázka nezapisuje, preto výber skúša najprv SG2 a potom SG1, na počítači a
+väčšine iPadov v oboch režimoch, na telefóne iba v režime iPhone / iPad.
+
+Argon2id (`app/build/argon2.wasm`, zostavené z `third_party/argon2`) a vkladací kód SG2 (`app/build/sg2.wasm`,
+zostavené z `app/wasm/sg2core.c`) bežia ako WebAssembly, ostatná kryptografia ide cez Web Crypto API prehliadača.
+
+## Staršie obrázky (SG1)
+
+Vydania do `v2026.12.20` zapisovali formát SG1. Ten má slabinu: soľ ukladá na miesta, ktoré závisia iba od rozmerov
+obrázka. Kto to vie, pri mnohých obrázkoch aj bez hesla zistí, že obrázok niečo skrýva, a to aj pri veľmi malom
+súbore. **Obsah ostáva zašifrovaný**, slabšie je iba ukrytie. SG2 to opravuje. Od tohto vydania aplikácia zapisuje iba
+SG2 a SG1 ďalej číta. Vydania do `v2026.12.20` obrázky SG2 neprečítajú.
+
+Ak záleží na tom, aby si súbor nikto nevšimol, skryte ho znova týmto vydaním **do inej fotky** a starý obrázok už
+nezdieľajte. Dve verzie toho istého obrázka sa dajú porovnať.
+
+## Dá sa to odhaliť?
+
+Áno. Vlastnú malú neurónovú sieť sme učili zvlášť na každý formát a veľkosť súboru na 500 fotkách a skúšali na 200
+iných, odfotených v iné dni. Všetky fotky boli JPEG, zmenšili sa a orezali na 896 × 640. Toľko obrázkov so skrytým
+súborom zachytila, keď smela neprávom označiť 5 % čistých:
+
+| Skrytý súbor | SG1 | SG2 |
+|---|---|---|
+| 1 KB (asi 0,5 % kapacity) | nemerané* | 18 % |
+| 1 % kapacity | nemerané* | 20 % |
+| 2 % kapacity | nemerané* | 51 % |
+| 5 % kapacity | 89 % | 69 % |
+| 20 % kapacity | 98 % | 86 % |
+
+\* Kontrola zameraná na známe miesta soli môže zachytiť SG1 pri každej veľkosti súboru.
+
+Nenašli sme veľkosť, pri ktorej by sieť iba hádala. Čísla sú približné, väčšina sa môže líšiť asi o 10 percentuálnych
+bodov. Skúška sieti pomáhala, lebo poznala zdroj fotiek aj veľkosť súboru. Na druhej strane bola malá a učila sa na
+málo fotkách, takže lepšia sieť môže zachytiť viac. Použite fotku s detailmi, čo najmenší súbor, najviac asi 1 %
+kapacity, a fotky, ktoré boli JPEG, najprv zmenšite. Ani potom to nie je záruka.
 
 ## Ako overiť, že web beží z tohto zdroja
 
-Stránka aplikácie https://steganosaurus.org/app/ je jeden samostatný súbor HTML (všetky skripty, texty aj modul
+Stránka aplikácie https://steganosaurus.org/app/ je jeden samostatný súbor HTML (všetky skripty, texty aj oba moduly
 WebAssembly sú vložené). Jej SHA-256 sa musí zhodovať s reprodukovateľným buildom z tohto repozitára:
 
 ```
 curl -s https://steganosaurus.org/app/ | shasum -a 256      # Linux: sha256sum
 ```
 
-Očakávaná hodnota pre vydanie `v2026.12.20`: `237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8` (pozri `SHA256SUMS.txt`).
+Očakávaná hodnota pre vydanie `v2026.12.28`: `50d0d9c7e4cd96db0a5378c4a985a10aad33dae2b26d8e645dbde9e2bf450d41` (pozri `SHA256SUMS.txt`).
 
 Vlastný build z čistého klonu:
 
 ```
 bash build.sh app                  # → app/dist/steganosaurus-web.html a jeho SHA-256
 bash build.sh offline              # → app/dist/steganosaurus-offline.html (pozri Offline verzia)
-shasum -a 256 -c SHA256SUMS.txt    # stránka aplikácie, offline súbor a argon2.wasm
+shasum -a 256 -c SHA256SUMS.txt    # stránka aplikácie, offline súbor a oba moduly .wasm
 ```
 
 `build.sh app` potrebuje iba `bash`, `node` a bežné nástroje macOS (`shasum`, `base64`, `awk`, `stat`). Skripty buildu
 používajú voľby BSD/macOS (`stat -f`); build na Linuxe nie je otestovaný.
 
-Voliteľne prestavba modulu WebAssembly z `third_party/argon2` (treba clang s cieľom `wasm32-wasip1`, `wasm-ld` a wasi-libc):
+Voliteľne prestavba oboch modulov WebAssembly, `argon2.wasm` z `third_party/argon2` a `sg2.wasm` z `app/wasm/sg2core.c`
+(treba clang s cieľmi `wasm32-wasip1` a `wasm32-unknown-unknown`, `wasm-ld` a wasi-libc):
 
 ```
-bash build.sh wasm                 # prepíše app/build/argon2.wasm
-git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
+bash build.sh wasm                 # prepíše app/build/argon2.wasm a app/build/sg2.wasm
+git diff --exit-code app/build/ && shasum -a 256 -c SHA256SUMS.txt
 ```
 
-`argon2.wasm` sa 2026-12-19 podarilo zostaviť bajtovo zhodne s: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0
+Oba moduly sa 2026-12-27 podarilo zostaviť bajtovo zhodne s: macOS 27.3.1 (Apple Silicon), Apple clang 21.0.0
 (clang-2100.5.3.3), Homebrew LLD 23.1.7, Homebrew wasi-libc 34, Node.js v26.15.0. Stránka aplikácie a offline súbor
-vydania `v2026.12.20` boli 2026-12-22 zostavené z čistého klonu bajtovo zhodne s Node.js v26.15.0.
+vydania `v2026.12.28` boli 2026-12-28 zostavené z čistého klonu bajtovo zhodne s Node.js v26.15.0.
 
 ## Offline verzia
 
@@ -79,7 +115,7 @@ vydaní, v `SHA256SUMS.txt` a na stránke Kontakt https://steganosaurus.org/kont
 shasum -a 256 steganosaurus-offline.html     # Linux: sha256sum; Windows: certutil -hashfile steganosaurus-offline.html SHA256
 ```
 
-Očakávaná hodnota: `1d97119cb1a6eb943c5432856837787317b9f88698dfa65fd452d8d4353611f9`. Súbor je výstup buildu a v gite nie je; postavte ho príkazom
+Očakávaná hodnota: `08645a4c5b46f96b55a345a2e110d718a04d74fffc6000a6ae819c4b29fba6fb`. Súbor je výstup buildu a v gite nie je; postavte ho príkazom
 `bash build.sh offline` a porovnajte.
 
 Súbor je aj podpísaný programom [minisign](https://jedisct1.github.io/minisign/), dvoma kľúčmi: vo vydaní je
@@ -118,7 +154,8 @@ v Dockeri. Štyri zahrnuté testy sa preskočia: tri potrebujú súkromný cieľ
 
 ```
 app/              aplikácia (jedna stránka HTML): src/ moduly JavaScript a šablóna, i18n/ texty,
-                  wasm/ väzba Argon2 pre WebAssembly, build/argon2.wasm, scripts/ build, tests/
+                  wasm/ zdroje C modulov WebAssembly (kód SG2, väzba Argon2), build/ argon2.wasm a sg2.wasm,
+                  scripts/ build, tests/
 web/              web okolo aplikácie: šablóny, texty po jazykoch, ikony, robots.txt, security.txt
 scripts/          build site/ (build_site.sh, build_site.mjs)
 counter/          služba počítadla (Node.js bez balíkov)

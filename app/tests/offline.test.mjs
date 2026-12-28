@@ -11,7 +11,6 @@ import { tmpdir } from 'node:os';
 import { root, sha256hex, scriptText, RUN_SCRIPTS, cspHash, expectedWebCsp, ARTIFACT_SHA, LANGS_FILE, webI18nText } from './helpers.mjs';
 
 const BUILD = join(root, 'scripts/build_app_page.sh');
-const WEB_SHA = '237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8';   // /app/ od kroku Org P1 (Pre X); predtým be3c681d…332b (08–S1)
 const SITE = 'https://steganosaurus.org', REPO = 'https://github.com/Zahorone/Steganosaurus';
 const VERIFY_LINE = `  <div id="offline-verify"><span data-i18n="ui.footer.offlineVerify"></span> <a href="${SITE}" target="_blank" rel="noopener noreferrer">steganosaurus.org</a> · <a href="${REPO}" target="_blank" rel="noopener noreferrer">GitHub</a></div>`;
 const DL_LINE = '        download(X, p.filename, bytes);';
@@ -55,9 +54,8 @@ test('G1 offline: čerstvý build = dist/steganosaurus-offline.html; .csp.txt sa
   assert.ok(offBytes.length < 16 * 1024 * 1024);
 });
 
-test('G1 web bajtovo = P1 (237fc6bf…a5c8); web bez kľúčov ui.footer.offline*', () => {
-  assert.equal(sha256hex(Buffer.from(web)), WEB_SHA, 'čerstvý web');
-  assert.equal(sha256hex(readFileSync(join(root, 'dist/steganosaurus-web.html'))), WEB_SHA, 'dist web');
+test('G1 čerstvý web = dist/steganosaurus-web.html; web bez kľúčov ui.footer.offline*', () => {
+  assert.equal(sha256hex(readFileSync(join(root, 'dist/steganosaurus-web.html'))), sha256hex(Buffer.from(web)), 'dist web');
   assert.equal(count(web, 'offline'), 0);
 });
 
@@ -106,7 +104,7 @@ test('G1 offline: žiadne sieťové API ani iné adresy; odkazy iba steganosauru
   for (const api of ['fetch', 'XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource', '/api/count']) assert.equal(count(off, api), 0, api);
   assert.deepEqual([...off.matchAll(/https?:\/\/[^"<> ]*/gi)].map((m) => m[0]).sort(), [SITE, REPO].sort());
   assert.equal(off.split('\n').filter((l) => /https?:\/\//i.test(l)).join('\n'), VERIFY_LINE);
-  assert.match(off, new RegExp('<footer>\\n(?:  <div[^>]*></div>\\n)+  <div id="build-mark" data-i18n="ui.footer.buildMark" data-version="0\\.10"></div>\\n' +
+  assert.match(off, new RegExp('<footer>\\n(?:  <div[^>]*></div>\\n)+  <div id="build-mark" data-i18n="ui.footer.buildMark" data-version="0\\.11"></div>\\n' +
     VERIFY_LINE.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&') + '\\n</footer>'));
   assert.equal(count(off, DL_LINE), 1);
   assert.match(off, /^target: "web",$/m, 'SG_PAGE.target = web (stránka sa správa ako web)');
@@ -137,6 +135,7 @@ function copyTree() {
   for (const d of ['scripts', 'src', 'i18n']) cpSync(join(root, d), join(t, d), { recursive: true });
   mkdirSync(join(t, 'build'));
   cpSync(join(root, 'build/argon2.wasm'), join(t, 'build/argon2.wasm'));
+  cpSync(join(root, 'build/sg2.wasm'), join(t, 'build/sg2.wasm'));
   return t;
 }
 

@@ -11,7 +11,7 @@ const read = (p) => readFileSync(p, 'utf8');
 const count = (s, c) => s.split(c).length - 1;
 const APP_DIR = join(ROOT, 'app');
 const OFFLINE = join(APP_DIR, 'dist/steganosaurus-offline.html');
-const APP_SHA = '237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8';   // /app/ od kroku P1 (Pre X); G1 ho nemenil
+const APP_SHA = '50d0d9c7e4cd96db0a5378c4a985a10aad33dae2b26d8e645dbde9e2bf450d41';   // /app/ od kroku SG2b-3 (web 0.11, rada 1 %)
 const REPO = 'https://github.com/Zahorone/Steganosaurus';
 const texts = (c) => JSON.parse(read(join(ROOT, 'web/texts', `${c}.json`)));
 const pagesOf = (c) => (c === 'sk' ? ['index.html', 'sukromie/index.html', 'kontakt/index.html'] : [`${c}/index.html`, `${c}/privacy/index.html`, `${c}/contact/index.html`]);
@@ -82,7 +82,7 @@ test('G1 Kontakt: sekcia Offline verzia práve raz, odkaz na Releases, SHA-256 =
   assert.ok(checkSite(out).length === 0, checkSite(out).join('\n'));
 });
 
-test('G1 /app/ = P1 (237fc6bf…a5c8) a site/ projektu = čerstvý build (Kontakt so SHA offline súboru)', () => {
+test('G1 /app/ = SG2b-3 (50d0d9c7…0d41) a site/ projektu = čerstvý build (Kontakt so SHA offline súboru)', () => {
   const { out, r } = def();
   assert.equal(r.status, 0, r.stderr);
   assert.equal(sha(readFileSync(join(out, 'app/index.html'))), APP_SHA);

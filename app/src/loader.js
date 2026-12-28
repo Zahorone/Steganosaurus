@@ -1,6 +1,6 @@
 (function (global) {
   'use strict';
-  const ORDER = ['image', 'sg1', 'steg'];
+  const ORDER = ['image', 'sg1', 'sg2', 'steg'];
   const ID = '[A-Za-z_$][\\w$]*';
   const RE_IMPORT_NS = new RegExp('^import \\* as (' + ID + ") from '\\./([a-z0-9]+)\\.js';\\s*$");
   const RE_IMPORT_NAMED = new RegExp("^import \\{([^}]*)\\} from '\\./([a-z0-9]+)\\.js';\\s*$");
@@ -48,7 +48,7 @@
       '\nreturn Object.freeze(Object.assign(Object.create(null), {' + ns.join(', ') + '}));\n})(__mods, __need);\n';
   }
 
-  /** texts = {image, sg1, steg} (text modulov) → text klasického skriptu. */
+  /** texts = {image, sg1, sg2, steg} (text modulov) → text klasického skriptu. */
   function bundle(texts) {
     const parts = [];
     ORDER.forEach((name, i) => {

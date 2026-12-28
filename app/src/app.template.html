@@ -179,7 +179,7 @@
         <button type="button" class="btn" id="e-img-btn" aria-describedby="e-img-h" data-i18n="ui.slot.choose"></button>
         <input type="file" class="vh" id="e-img-input" tabindex="-1" aria-hidden="true" accept="image/png,image/bmp,image/*,.png,.bmp">
       </div>
-      <label class="radio" id="e-forx-l" hidden><input type="checkbox" id="e-forx" aria-describedby="e-forx-hint"><span data-i18n="ui.forX"></span></label>
+      <label class="radio" id="e-forx-l" hidden><input type="checkbox" id="e-forx"><span data-i18n="ui.forX"></span></label>
       <div class="note info" id="e-forx-hint" data-i18n="ui.forXHint" hidden></div>
       <div class="notes" id="e-img-notes" aria-live="polite"></div>
     </div>
@@ -258,23 +258,26 @@
 //@@KDF_JS@@
 </script>
 
-<!-- ES moduly src/image.js, src/sg1.js, src/steg.js – text bez zmeny (nespúšťa sa priamo; pozri loader-src). -->
+<!-- ES moduly src/image.js, src/sg1.js, src/sg2.js, src/steg.js – text bez zmeny (nespúšťa sa priamo; pozri loader-src). -->
 <script id="mod-image" type="text/plain">
 //@@IMAGE_JS@@
 </script>
 <script id="mod-sg1" type="text/plain">
 //@@SG1_JS@@
 </script>
+<script id="mod-sg2" type="text/plain">
+//@@SG2_JS@@
+</script>
 <script id="mod-steg" type="text/plain">
 //@@STEG_JS@@
 </script>
 
-<!-- Loader (src/loader.js = loader testovacej stránky 09d2): text modulov → jeden klasický skript (globalThis.SGModules). -->
+<!-- Loader (src/loader.js): text modulov → jeden klasický skript (globalThis.SGModules). -->
 <script id="loader-src">
 //@@LOADER_JS@@
 </script>
 
-<!-- Dáta stránky: argon2.wasm (base64) a jeho SHA-256 z buildu. -->
+<!-- Dáta stránky: argon2.wasm a sg2.wasm (base64) a ich SHA-256 z buildu. -->
 <script id="page-data">
 //@@PAGE_DATA@@
 </script>
@@ -308,7 +311,6 @@ self.onmessage = async function (ev) {
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.SGApp;
-  const MB = 1024 * 1024;
   // Variant stránky (artifact/web) iba z dát zostavy; chýbajúci alebo neznámy = chyba štartu (nič sa nespustí).
   const TARGET = A.pageTarget(window.SG_PAGE);
 
@@ -345,7 +347,7 @@ self.onmessage = async function (ev) {
   }
 
   function moduleTexts() {
-    return { image: $('mod-image').textContent, sg1: $('mod-sg1').textContent, steg: $('mod-steg').textContent };
+    return { image: $('mod-image').textContent, sg1: $('mod-sg1').textContent, sg2: $('mod-sg2').textContent, steg: $('mod-steg').textContent };
   }
 
   function startWorker() {
@@ -419,7 +421,9 @@ self.onmessage = async function (ev) {
       kill: () => {},
       call: async (cmd, payload, timeoutMs, onProgress) => {
         await new Promise((res) => setTimeout(res, 50));   // nech sa „beží…“ vykreslí
-        return (await window.SGAppOps.handle(Object.assign({ cmd }, payload), onProgress)).result;
+        // Pri hlásení percent počká na vykreslenie, inak by hlavné vlákno ukázalo až koniec.
+        const paint = onProgress && ((p) => { onProgress(p); return new Promise((res) => setTimeout(res, 0)); });
+        return (await window.SGAppOps.handle(Object.assign({ cmd }, payload), paint)).result;
       },
     };
   }
@@ -601,7 +605,7 @@ self.onmessage = async function (ev) {
   try { const di = deviceInfo(); deviceWarn = A.deviceWarning(di); deviceKind = A.deviceClass(di); } catch (_) { deviceWarn = null; deviceKind = 'desktop'; }
   /* Krok Org M2: profily KDF podľa zariadenia (detekcia = deviceWarning, krok 03). Web + mobil: iba mobilný režim
      (256 MiB) a pruh režimu (msg.mobileMode; deviceWarning vráti na mobile null – krok Org T1); Worker 2 GiB na mobile odmietne.
-     Web + počítač: voľba pri Vložiť (predvolený plný), Vybrať skúša mobil → plný. Nič sa neukladá.
+     Web + počítač: voľba pri Vložiť (predvolený plný), Vybrať skúša mobil → plný (SG2, potom SG1). Nič sa neukladá.
      Krok Org M6: web + tablet (dotyk, nie mobil – napr. iPad): malá voľba, predvolený mobil; Worker ako na počítači
      (plný režim sa na tablete neodmieta). */
   const PLAN = A.profilePlan(TARGET, deviceKind);
@@ -626,11 +630,16 @@ self.onmessage = async function (ev) {
   let busy = false;
   let busyStarted = 0, busyTimer = null, busyWhich = null, busySecs = null;
   const PROGRESS = { e: 'ui.embed.progress', x: 'ui.extract.progress' };
+  // Krok Org SG2b: po odvodení kľúča sa pri vkladaní ukazujú percentá zápisu a kontroly.
+  const PHASES = { writing: 'ui.embed.writing', verifying: 'ui.embed.verifying' };
+  // Výber skúša každý profil v SG2 aj SG1 (steg.attemptsFor).
+  const EXTRACT_ATTEMPTS = 2 * PLAN.extractOrder.length;
   // Krok Org M2: profil a pokus k/n, ktorý práve beží (text priebehu uvádza skutočnú pamäť).
   const busyStep = { e: { profile: PLAN.embedDefault, attempt: 1, total: 1 },
-                     x: { profile: PLAN.extractOrder[0], attempt: 1, total: PLAN.extractOrder.length } };
+                     x: { profile: PLAN.extractOrder[0], attempt: 1, total: EXTRACT_ATTEMPTS } };
   function progressText(id) {
     const s = busyStep[id];
+    if (s.phase) return A.t(PHASES[s.phase], { percent: s.percent });
     const text = A.t(PROGRESS[id], { memory: A.profileMemory(s.profile) });
     return s.total > 1 ? A.t('ui.progress.step', { attempt: s.attempt, total: s.total, text }) : text;
   }
@@ -677,8 +686,6 @@ self.onmessage = async function (ev) {
     res.tabIndex = -1;
     res.focus();
   }
-
-  const timeoutFor = (imageBytes, dataBytes) => 120000 + 4000 * Math.ceil(imageBytes / MB) + 2000 * Math.ceil((dataBytes || 0) / MB);
 
   /* ------------------------------------------------------------ Vložiť */
   // Krok Org P1 „Pre X“: orig = {bytes, info} načítaného obrázka, fit = zmenšený (900 × 900) po prvom zapnutí, forX = voľba.
@@ -727,10 +734,15 @@ self.onmessage = async function (ev) {
     $('e-forx-l').hidden = !showForX;
     $('e-forx').checked = showForX && E.forX;
     $('e-forx').disabled = busy || E.inspecting || !showForX;
-    $('e-forx-hint').hidden = !(showForX && E.forX);
+    const showHint = showForX && E.forX;
+    $('e-forx-hint').hidden = !showHint;
+    // Čítačka obrazovky by inak prečítala aj skrytú nápovedu.
+    if (showHint) $('e-forx').setAttribute('aria-describedby', 'e-forx-hint'); else $('e-forx').removeAttribute('aria-describedby');
     notes($('e-img-notes'), [
       E.imageError && errNote(E.imageError),
       E.info && E.info.wasReduced && note('info', 'msg.image16bit'),
+      !E.inspecting && E.info && E.info.fewPixels && note('warning', 'msg.fewPixels'),
+      !E.inspecting && E.info && E.info.verySmooth && note('warning', 'msg.verySmooth'),
     ]);
     $('e-file-slot').classList.toggle('filled', !!E.file);
     $('e-file-name').textContent = E.file ? E.file.name : A.t('ui.slot.filePlaceholder');
@@ -769,12 +781,15 @@ self.onmessage = async function (ev) {
   // Generácie: E.gen = platnosť výsledku (mení ju každá zmena vstupu), E.imgGen = načítanie obrázka,
   // E.fileGen = kapacita pre meno súboru. Zmena súboru nezahodí bežiace načítanie obrázka (Mac, krok 02 MINOR 1).
   async function refreshCapacity() {
-    const imgGen = E.imgGen, fileGen = E.fileGen;
-    if (!E.info || !E.file || E.fileError) { E.cap = null; return; }
+    const imgGen = E.imgGen, fileGen = E.fileGen, info = E.info;
+    E.cap = null;
+    if (!info || !E.file || E.fileError) return;
+    // Aj ten istý obrázok sa mohol medzitým zmenšiť („Pre X“); kapacita pôvodného by bola priveľká.
+    const current = () => imgGen === E.imgGen && fileGen === E.fileGen && info === E.info;
     try {
-      const c = await op('capacity', { slotCount: E.info.slotCount, name: E.file.name }, 30000);
-      if (imgGen === E.imgGen && fileGen === E.fileGen) E.cap = c;
-    } catch (e) { if (imgGen === E.imgGen && fileGen === E.fileGen) E.fileError = e; }
+      const c = await op('capacity', { pointCount: info.pointCount, name: E.file.name }, 30000);
+      if (current()) E.cap = c;
+    } catch (e) { if (current()) E.fileError = e; }
   }
 
   async function pickEmbedImage(file, isDir) {
@@ -787,9 +802,9 @@ self.onmessage = async function (ev) {
     try {
       const bytes = await file.arrayBuffer();
       if (imgGen !== E.imgGen) return;
-      const info = await op('inspect', { image: bytes }, 60000 + 2000 * Math.ceil(bytes.byteLength / MB));
+      const info = await op('inspect', { image: bytes }, A.inspectTimeout(bytes));
       if (imgGen !== E.imgGen) return;
-      const c0 = await op('capacity', { slotCount: info.slotCount, name: '' }, 30000);
+      const c0 = await op('capacity', { pointCount: info.pointCount, name: '' }, 30000);
       if (imgGen !== E.imgGen) return;
       E.imageBytes = bytes;
       E.info = Object.assign({ capacity0: c0.capacity }, info);
@@ -823,11 +838,11 @@ self.onmessage = async function (ev) {
       E.inspecting = true;
       renderEmbed();
       try {
-        const r = await op('fitX', { image: E.orig.bytes }, 60000 + 2000 * Math.ceil(E.orig.bytes.byteLength / MB));
+        const { png, ...info } = await op('fitX', { image: E.orig.bytes }, A.inspectTimeout(E.orig.bytes));
         if (imgGen !== E.imgGen) return;
-        const c0 = await op('capacity', { slotCount: r.slotCount, name: '' }, 30000);
+        const c0 = await op('capacity', { pointCount: info.pointCount, name: '' }, 30000);
         if (imgGen !== E.imgGen) return;
-        E.fit = { bytes: r.png, info: { capacity0: c0.capacity, width: r.width, height: r.height, slotCount: r.slotCount, wasReduced: r.wasReduced } };
+        E.fit = { bytes: png, info: Object.assign({ capacity0: c0.capacity }, info) };
       } catch (e) {
         if (imgGen !== E.imgGen) return;
         E.forX = false;
@@ -860,10 +875,15 @@ self.onmessage = async function (ev) {
     const t = curOp = newToken();
     busyStep.e = { profile, attempt: 1, total: 1 };
     setBusy(true, 'e');
+    const onProgress = (p) => {
+      if (curOp !== t || !p || !Object.hasOwn(PHASES, p.phase) || !Number.isInteger(p.percent) || p.percent < 0 || p.percent > 100) return;
+      busyStep.e = { ...busyStep.e, phase: p.phase, percent: p.percent };
+      renderProgress();
+    };
     let outcome, result = null;
     try {
       let data = await step(t, file.arrayBuffer().catch((e) => { throw isRangeError(e) ? { code: 'outOfMemory' } : { code: 'fileUnreadable' }; }));
-      const r = await op('embed', { data, name: file.name, image, password, profile }, timeoutFor(image.byteLength, data.byteLength), t);
+      const r = await op('embed', { data, name: file.name, image, password, profile }, A.computeTimeout(image, data.byteLength), t, onProgress);
       data = null;
       result = { png: r.png, name: r.name, filename: A.embedOutputName(imageFile.name) };
       outcome = note('success', 'msg.embedDone', { name: r.name });
@@ -953,18 +973,18 @@ self.onmessage = async function (ev) {
     X.outcome = null; X.result = null; X.dl = null;
     const t = curOp = newToken();
     const order = PLAN.extractOrder;
-    busyStep.x = { profile: order[0], attempt: 1, total: order.length };
+    busyStep.x = { profile: order[0], attempt: 1, total: EXTRACT_ATTEMPTS };
     setBusy(true, 'x');
     // Pokus k/n (Worker ho hlási pred každým odvodením kľúča); neskorá správa po skončení operácie sa ignoruje.
     const onProgress = (p) => {
-      if (curOp !== t || !p || !order.includes(p.profile) || !Number.isInteger(p.attempt) || p.attempt < 1 || p.attempt > order.length) return;
-      busyStep.x = { profile: p.profile, attempt: p.attempt, total: order.length };
+      if (curOp !== t || !p || !order.includes(p.profile) || !Number.isInteger(p.attempt) || p.attempt < 1 || p.attempt > EXTRACT_ATTEMPTS) return;
+      busyStep.x = { profile: p.profile, attempt: p.attempt, total: EXTRACT_ATTEMPTS };
       renderProgress();
     };
     let outcome, result = null;
     try {
       const image = await step(t, file.arrayBuffer().catch((e) => { throw isRangeError(e) ? { code: 'outOfMemory' } : { code: 'unreadableImage' }; }));
-      const r = await op('extract', { image, password, profiles: order.slice() }, timeoutFor(image.byteLength, 0) * order.length, t, onProgress);
+      const r = await op('extract', { image, password, profiles: order.slice() }, A.computeTimeout(image, 0) * EXTRACT_ATTEMPTS, t, onProgress);
       const name = A.extractOutputName(r.name);
       result = { name, data: r.data, plan: A.downloadPlan(name, TARGET), profile: r.profile };
       outcome = note('success', 'msg.extractDone');

@@ -1,8 +1,10 @@
-# Steganosaurus – release v2026.12.20 (https://steganosaurus.org)
+# Steganosaurus – release v2026.12.28 (https://steganosaurus.org)
 # app/dist/steganosaurus-web.html = https://steganosaurus.org/app/ (build: bash build.sh app)
 # app/dist/steganosaurus-offline.html = offline file attached to the GitHub release (build: bash build.sh offline)
 # app/build/argon2.wasm = WebAssembly Argon2id inlined in the app page (rebuild: bash build.sh wasm)
+# app/build/sg2.wasm = WebAssembly SG2 code inlined in the app page (rebuild: bash build.sh wasm)
 # Check: shasum -a 256 -c SHA256SUMS.txt
-237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8  app/dist/steganosaurus-web.html
-1d97119cb1a6eb943c5432856837787317b9f88698dfa65fd452d8d4353611f9  app/dist/steganosaurus-offline.html
+50d0d9c7e4cd96db0a5378c4a985a10aad33dae2b26d8e645dbde9e2bf450d41  app/dist/steganosaurus-web.html
+08645a4c5b46f96b55a345a2e110d718a04d74fffc6000a6ae819c4b29fba6fb  app/dist/steganosaurus-offline.html
 2f1398fb87fafb21093d98cd4c7f74253f2b31c7f01d43a7903e3c0dafc43b56  app/build/argon2.wasm
+9021d5132f16e5648e4d99732128ce5b0974dfae4016b438db5c3791566e4d61  app/build/sg2.wasm

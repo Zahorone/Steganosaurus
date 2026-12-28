@@ -9,16 +9,17 @@ images are never sent anywhere.
 
 Slovensky: [README.sk.md](README.sk.md)
 
-## The SG1 format in brief
+## The SG2 format in brief
 
 The key is derived from the password with **Argon2id**. There are two modes:
 
 - **Computer** – the strongest protection, the default on computers.
 - **iPhone / iPad** – a lighter calculation that also works on phones, but makes guessing passwords cheaper for an attacker.
 
-The encrypted file (AES-256-GCM) is spread over the least significant bits of the image's pixels in a password-dependent
-order. A lost password cannot be recovered. Images created in either mode are compatible with the Steganosaurus apps for
-Mac, iPhone and iPad, which are not published yet.
+The encrypted file (AES-256-GCM) is hidden in the lowest bits of the image's pixels. SG2 changes fewer values than the
+older SG1 and prefers places with detail, where a change is harder to notice. The order of the pixels depends on the
+password. A lost password cannot be recovered. Images created in either mode are compatible with the Steganosaurus
+apps for Mac, iPhone and iPad, which are not published yet.
 
 Technical details:
 
@@ -27,45 +28,80 @@ Technical details:
 | Argon2id (version 0x13, 32-byte output) | m = 2 097 152 KiB (2 GiB), t = 1, p = 4 | m = 262 144 KiB (256 MiB), t = 1, p = 4 |
 
 Everything else is the same for both modes: 16-byte random salt; the Argon2id output is expanded with HKDF-SHA256 into
-separate keys for encryption, slot permutation and length; AES-256-GCM with the image dimensions as associated data;
-LSB embedding. The mode is not stored in the image (without the key nothing but the salt is visible), so in the web app,
-extraction on computers and most iPads tries both modes, the iPhone / iPad mode first; on phones it tries only the
-iPhone / iPad mode. Argon2id runs as WebAssembly (`app/build/argon2.wasm`, built from `third_party/argon2`), all other
-cryptography uses the browser's Web Crypto API.
+separate keys for encryption, pixel order and length; AES-256-GCM with the image dimensions as associated data;
+embedding by ±1 changes with a syndrome-trellis code and HILL costs. The salt and the length go through the same code,
+on pixels whose position is public. The mode and the format are not stored in the image, so extraction tries SG2 first
+and then SG1, on computers and most iPads in both modes, on phones only in the iPhone / iPad mode.
+
+Argon2id (`app/build/argon2.wasm`, built from `third_party/argon2`) and the SG2 embedding code (`app/build/sg2.wasm`,
+built from `app/wasm/sg2core.c`) run as WebAssembly, all other cryptography uses the browser's Web Crypto API.
+
+## Older images (SG1)
+
+Releases up to `v2026.12.20` wrote the SG1 format. SG1 has a weakness: it stores the salt in places that depend only
+on the image dimensions. Someone who knows this can tell, for many images and without the password, that the image
+hides something, however small the file is. **The content stays encrypted**; only the hiding is weaker. SG2 fixes
+this. Since this release the app writes only SG2 and still reads SG1. Releases up to `v2026.12.20` cannot read SG2
+images.
+
+If it matters that nobody notices the file, hide it again with this release **in a different photo** and stop sharing
+the old image. Two versions of the same picture can be compared.
+
+## Can it be detected?
+
+Yes. We trained our own small neural network separately for each format and file size on 500 photos and tested it on
+200 others, taken on different days. All the photos had been JPEGs and were reduced and cropped to 896 × 640. This is
+how many images with a hidden file it caught when it was allowed to wrongly flag 5% of clean images:
+
+| Hidden file | SG1 | SG2 |
+|---|---|---|
+| 1 KB (about 0.5% of capacity) | not measured* | 18% |
+| 1% of capacity | not measured* | 20% |
+| 2% of capacity | not measured* | 51% |
+| 5% of capacity | 89% | 69% |
+| 20% of capacity | 98% | 86% |
+
+\* A check aimed at the known salt positions can catch SG1 at any file size.
+
+We found no size at which the network was only guessing. The numbers are rough: most can be off by about 10 percentage
+points. The test made it easier for the network, because it knew the source of the photos and the file size. On the
+other hand, it was a small network with few photos, so a better one may catch more. Use a photo with detail, keep the
+file as small as possible, at most about 1% of the capacity, and reduce the size of photos that were JPEGs first. Even
+then there is no guarantee.
 
 ## Verify that the website runs this source
 
-The app page at https://steganosaurus.org/app/ is a single self-contained HTML file (all scripts, texts and the
-WebAssembly module are inlined). Its SHA-256 must match the reproducible build from this repository:
+The app page at https://steganosaurus.org/app/ is a single self-contained HTML file (all scripts, texts and
+both WebAssembly modules are inlined). Its SHA-256 must match the reproducible build from this repository:
 
 ```
 curl -s https://steganosaurus.org/app/ | shasum -a 256      # Linux: sha256sum
 ```
 
-Expected for release `v2026.12.20`: `237fc6bf6235161f95b930ac3af7039e0d0840895dbf7957e126719f4bdea5c8` (see `SHA256SUMS.txt`).
+Expected for release `v2026.12.28`: `50d0d9c7e4cd96db0a5378c4a985a10aad33dae2b26d8e645dbde9e2bf450d41` (see `SHA256SUMS.txt`).
 
 Rebuild it yourself from a clean clone:
 
 ```
 bash build.sh app                  # → app/dist/steganosaurus-web.html and its SHA-256
 bash build.sh offline              # → app/dist/steganosaurus-offline.html (see Offline version)
-shasum -a 256 -c SHA256SUMS.txt    # app page, offline file and argon2.wasm
+shasum -a 256 -c SHA256SUMS.txt    # app page, offline file and both .wasm modules
 ```
 
 `build.sh app` needs only `bash`, `node` and the standard macOS tools (`shasum`, `base64`, `awk`, `stat`). The build
 scripts use BSD/macOS options (`stat -f`); building on Linux is not tested.
 
-Optionally rebuild the WebAssembly module from `third_party/argon2` (needs clang with the `wasm32-wasip1` target,
-`wasm-ld` and wasi-libc):
+Optionally rebuild both WebAssembly modules, `argon2.wasm` from `third_party/argon2` and `sg2.wasm` from
+`app/wasm/sg2core.c` (needs clang with the `wasm32-wasip1` and `wasm32-unknown-unknown` targets, `wasm-ld` and wasi-libc):
 
 ```
-bash build.sh wasm                 # rewrites app/build/argon2.wasm
-git diff --exit-code app/build/argon2.wasm && shasum -a 256 -c SHA256SUMS.txt
+bash build.sh wasm                 # rewrites app/build/argon2.wasm and app/build/sg2.wasm
+git diff --exit-code app/build/ && shasum -a 256 -c SHA256SUMS.txt
 ```
 
-`argon2.wasm` was rebuilt byte-identically on 2026-12-19 with: macOS 27.2.1 (Apple Silicon), Apple clang 21.0.0
+Both modules were rebuilt byte-identically on 2026-12-27 with: macOS 27.3.1 (Apple Silicon), Apple clang 21.0.0
 (clang-2100.5.3.3), Homebrew LLD 23.1.7, Homebrew wasi-libc 34, Node.js v26.15.0. The app page and the offline file of
-release `v2026.12.20` were rebuilt byte-identically from a clean clone on 2026-12-22 with Node.js v26.15.0.
+release `v2026.12.28` were rebuilt byte-identically from a clean clone on 2026-12-28 with Node.js v26.15.0.
 
 ## Offline version
 
@@ -83,7 +119,7 @@ in `SHA256SUMS.txt` and on the contact page https://steganosaurus.org/en/contact
 shasum -a 256 steganosaurus-offline.html     # Linux: sha256sum; Windows: certutil -hashfile steganosaurus-offline.html SHA256
 ```
 
-Expected: `1d97119cb1a6eb943c5432856837787317b9f88698dfa65fd452d8d4353611f9`. The file is a build output and is not stored in git; rebuild it with
+Expected: `08645a4c5b46f96b55a345a2e110d718a04d74fffc6000a6ae819c4b29fba6fb`. The file is a build output and is not stored in git; rebuild it with
 `bash build.sh offline` and compare.
 
 The file is also signed with [minisign](https://jedisct1.github.io/minisign/), with two keys: the release has
@@ -123,7 +159,8 @@ Four included tests are skipped: three need a private deployment target, one the
 
 ```
 app/              the app (one HTML page): src/ JavaScript modules and page template, i18n/ texts,
-                  wasm/ Argon2 glue for WebAssembly, build/argon2.wasm, scripts/ build, tests/
+                  wasm/ C sources of the WebAssembly modules (SG2 code, Argon2 glue), build/ argon2.wasm and
+                  sg2.wasm, scripts/ build, tests/
 web/              the website around the app: templates, texts per language, icons, robots.txt, security.txt
 scripts/          build of site/ (build_site.sh, build_site.mjs)
 counter/          the counter service (Node.js, no packages)

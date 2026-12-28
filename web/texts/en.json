@@ -36,6 +36,8 @@
   "home.know.mobileSecurity": "For sensitive files, use Computer mode and a long password.",
   "home.know.password": "A lost password cannot be recovered. Without it the hidden file cannot be extracted.",
   "home.know.recompress": "Do not send the image with the hidden file through services that recompress or alter images (for example some messengers and social networks). The hidden file would be lost.",
+  "home.know.sg1": "Images created with web version 0.10 or older use the old SG1 format. Someone who knows how it is built can tell, for many of them and without the password, that the image contains something. The content of the file stays encrypted. The new SG2 format fixes this weakness, but it does not guarantee that nobody will notice a hidden file either. Old images can still be extracted.",
+  "home.know.photo": "A photo with plenty of detail and the smallest possible file, at most about 1% of the capacity, hide best. Even that does not guarantee that nobody will notice it. If the photo was originally a JPEG, reduce its size first, for example with the For X option.",
   "privacy.title": "Privacy – Steganosaurus",
   "privacy.description": "What the Steganosaurus site does and does not do with your data: your password and files are never sent, only visits and downloaded files are counted.",
   "privacy.h1": "Privacy",

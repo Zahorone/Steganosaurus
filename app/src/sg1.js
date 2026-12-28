@@ -1,4 +1,6 @@
 /* Steganosaurus web – formát SG1 nad RGBA8 bufferom (krok 09b). ES modul: prehliadač aj Node.
+ * Od kroku Org SG2b stránka SG1 iba číta (staré obrázky); zapisuje sa SG2 (src/sg2.js). Vkladanie SG1 tu ostáva
+ * na kontrolu formátu voči vektorom jadra, steg.js ho nevolá.
  * Zdroj pravdy: ../SteganosaurusCore/Sources/SteganosaurusCore/SG1.swift, FileName.swift, KDF.swift
  * a Tests/Reference/sg1_ref.py. Pri rozpore platí jadro. Obrázky (PNG/BMP) a UI sem nepatria.
  *
@@ -21,6 +23,7 @@
  *   wipeKeys(keys)                      → prepíše tajné bajty kľúčov (permSeed)
  * Chyby: SG1Error s .code (nothingFound, emptyPassword, invalidPasswordText, capacityExceeded (.capacity),
  *   unsupportedGrayOrPalette, keyDerivationFailed, keyDerivationOutOfMemory, randomGeneratorFailed, param).
+ * shared = vnútorné funkcie pre sg2.js a steg.js (spoločné so SG2: Argon2id, sloty, náhoda, kontrola vstupov, čítanie SG1).
  * Iba pre testy: _test.embed / _test.extract (parametre kdf, random), _test.* pomocné funkcie.
  */
 
@@ -134,6 +137,9 @@ class Slots {
       this.count = k * 3;
     }
   }
+
+  /** Index bodu obrázka pre poradie `rank` medzi bodmi s alfou 255. */
+  pixel(rank) { return this.opaque ? this.opaque[rank] : rank; }
 
   offset(slot) {
     const q = (slot / 3) | 0;
@@ -319,12 +325,19 @@ async function hkdf(ikmKey, label, count) {
 /** Surové bajty kľúčov z master (iba vnútorne a pre testy). Volajúci ich vynuluje. */
 async function deriveKeyBytes(master) {
   const ikm = await subtle().importKey('raw', master, 'HKDF', false, ['deriveBits']);
-  const encKey = await hkdf(ikm, 'enc', 32);
-  const permSeed = await hkdf(ikm, 'perm', 32);
-  const len = await hkdf(ikm, 'len', 4);
-  const lenMask = ((len[0] << 24) | (len[1] << 16) | (len[2] << 8) | len[3]) >>> 0;
-  wipe(len);
-  return { encKey, permSeed, lenMask };
+  let encKey = null, permSeed = null;
+  try {
+    encKey = await hkdf(ikm, 'enc', 32);
+    permSeed = await hkdf(ikm, 'perm', 32);
+    const len = await hkdf(ikm, 'len', 4);
+    const lenMask = ((len[0] << 24) | (len[1] << 16) | (len[2] << 8) | len[3]) >>> 0;
+    wipe(len);
+    return { encKey, permSeed, lenMask };
+  } catch (e) {
+    wipe(encKey);
+    wipe(permSeed);
+    throw e;
+  }
 }
 
 /** Kľúče SG1: encKey ako nevyexportovateľný CryptoKey, permSeed bajty (vynuluje wipeKeys), lenMask. */
@@ -333,6 +346,9 @@ async function deriveKeys(master) {
   try {
     const encKey = await subtle().importKey('raw', raw.encKey, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
     return { encKey, permSeed: raw.permSeed, lenMask: raw.lenMask };
+  } catch (e) {
+    wipe(raw.permSeed);
+    throw e;
   } finally {
     wipe(raw.encKey);
   }
@@ -352,6 +368,7 @@ async function masterKey(password, salt, kdf) {
     if (KDF.KdfOutOfMemoryError && e instanceof KDF.KdfOutOfMemoryError) {
       throw new SG1Error('keyDerivationOutOfMemory', 'Prehliadač nemá dosť pamäte na odvodenie kľúča.', { cause: e });
     }
+    passOutOfMemory(e);   // malá alokácia mimo WASM: hláška o pamäti, zvyšné pokusy pokračujú
     throw new SG1Error('keyDerivationFailed', 'Odvodenie kľúča zlyhalo.', { cause: e });
   }
 }
@@ -377,6 +394,7 @@ function randomBytes(random, count) {
     b = random.bytes(count);
   } catch (e) {
     if (e instanceof SG1Error) throw e;
+    passOutOfMemory(e);
     throw new SG1Error('randomGeneratorFailed', 'Generátor náhodných čísel zlyhal.', { cause: e });
   }
   if (!(b instanceof Uint8Array) || b.length !== count) throw new SG1Error('randomGeneratorFailed', 'Zdroj náhody vrátil zlú dĺžku.');
@@ -495,13 +513,21 @@ async function embedCore({ rgba, width, height, data, name, password, kdf, rando
 // ---------------------------------------------------------------- výber
 
 /** SG1.readSalt: soľ z verejnej časti permutácie (+ stav permutácie na pokračovanie); null = málo slotov. */
-async function readSaltState(rgba, width, height) {
-  const sl = new Slots(rgba);
+async function readSaltState(rgba, width, height, sl = new Slots(rgba)) {
   if (sl.count < SALT_SLOTS + LENGTH_SLOTS) return null;
   const perm = new Permutation(sl.count);
   const prng = await PRNG.create(await publicSeed(width, height));
   const salt = await readBytes(SALT_SIZE, rgba, sl, perm, prng);
   return { salt, perm, slots: sl };
+}
+
+/** Nedostatok pamäte (krok Org SG2b-1): RangeError alebo QuotaExceededError. */
+const isOutOfMemory = (e) => e instanceof RangeError || (!!e && e.name === 'QuotaExceededError');
+
+/** V `catch`: nedostatok pamäte prejde ďalej vždy ako RangeError (stránka z neho urobí hlášku o pamäti). */
+function passOutOfMemory(e) {
+  if (e instanceof RangeError) throw e;
+  if (isOutOfMemory(e)) throw new RangeError(e.message);
 }
 
 const nothingFound = () => new SG1Error('nothingFound', 'V obrázku sa nenašiel obsah pre toto heslo.');
@@ -521,7 +547,8 @@ async function extractAfterSalt(rgba, width, height, keys, perm0, sl) {
     plaintext = new Uint8Array(await subtle().decrypt(
       { name: 'AES-GCM', iv: pkg.subarray(0, NONCE_SIZE), additionalData: aad(width, height), tagLength: 128 },
       keys.encKey, pkg.subarray(NONCE_SIZE)));
-  } catch (_) {
+  } catch (e) {
+    passOutOfMemory(e);
     throw nothingFound();
   }
   try {
@@ -531,7 +558,8 @@ async function extractAfterSalt(rgba, width, height, keys, perm0, sl) {
     let rawName;
     try {
       rawName = new TextDecoder('utf-8', { fatal: true }).decode(plaintext.subarray(PLAINTEXT_OVERHEAD, PLAINTEXT_OVERHEAD + nameLength));
-    } catch (_) {
+    } catch (e) {
+      passOutOfMemory(e);
       throw nothingFound();
     }
     return { name: sanitizeFileName(rawName), data: plaintext.slice(PLAINTEXT_OVERHEAD + nameLength) };
@@ -592,30 +620,32 @@ const WHITE = /^\p{White_Space}/u;   // Character.isWhitespace = vlastnosť prv�
 const trimChar = (g) => g === '.' || WHITE.test(g);
 const utf8Length = (s) => enc.encode(s).length;
 
-/** Očistenie mena súboru presne ako FileName.sanitize (NFC, posledná zložka, bez riadiacich znakov, ≤ 255 B). */
+const SEPARATORS = /[/\\:]/;
+const firstGrapheme = (s) => segmenter.segment(s)[Symbol.iterator]().next().value.segment;
+
+/** Očistenie mena súboru presne ako FileName.sanitize (NFC, posledná zložka, bez riadiacich znakov, ≤ 255 B).
+ *  Oddeľovače a úvodné bodky sa hľadajú po kódových bodoch (krok Org SG2b): „/“ s pripojeným znakom (U+200D, U+0301) je pre
+ *  Intl.Segmenter jeden iný znak, ale súborový systém v ňom lomku vidí; rovnako „.“ s pripojeným znakom na začiatku mena. */
 export function sanitizeFileName(name) {
   if (typeof name !== 'string') throw new SG1Error('param', 'Meno musí byť reťazec');
-  const nfc = name.normalize('NFC');
-  // Posledná neprázdna zložka podľa oddeľovačov ciest (po znakoch – zhlukoch, ako split v Swifte).
-  const parts = [];
-  let cur = '';
-  for (const g of graphemes(nfc)) {
-    if (g === '/' || g === '\\' || g === ':') { if (cur) parts.push(cur); cur = ''; } else cur += g;
-  }
-  if (cur) parts.push(cur);
-  const last = parts.length ? parts[parts.length - 1] : '';
+  if (!segmenter) throw new SG1Error('param', 'Intl.Segmenter nie je dostupný');
+  const last = name.normalize('NFC').split(SEPARATORS).filter((p) => p.length).pop() || '';
   let kept = '';
   for (const cp of last) if (!DROP.test(cp)) kept += cp;
-  const gs = graphemes(kept);
-  let a = 0, b = gs.length;
-  while (a < b && trimChar(gs[a])) a++;
-  while (b > a && trimChar(gs[b - 1])) b--;
-  let arr = gs.slice(a, b);
+  while (kept.length) {
+    if (kept[0] === '.') { kept = kept.slice(1); continue; }
+    const g = firstGrapheme(kept);
+    if (!WHITE.test(g)) break;
+    kept = kept.slice(g.length);
+  }
+  const arr = graphemes(kept);
+  while (arr.length && trimChar(arr[arr.length - 1])) arr.pop();
   let bytes = utf8Length(arr.join(''));
   while (bytes > MAX_NAME_BYTES) bytes -= utf8Length(arr.pop());
   while (arr.length && trimChar(arr[arr.length - 1])) arr.pop();
   const result = arr.join('');
-  return result.length === 0 ? FALLBACK_NAME : result;
+  // Posledná poistka nad hotovým menom, nezávislá od krokov vyššie.
+  return result === '' || result === '.' || result === '..' || SEPARATORS.test(result) ? FALLBACK_NAME : result;
 }
 
 // ---------------------------------------------------------------- profily KDF (krok Org M2, špecifikácia 1a)
@@ -678,6 +708,13 @@ export async function extract(opts) {
   const { rgba, width, height, password } = opts;
   return extractCore({ rgba, width, height, password, kdf });
 }
+
+/** Vnútorné funkcie pre sg2.js a steg.js (jedno miesto pre obe verzie formátu). Nie je to rozhranie pre aplikáciu. */
+export const shared = Object.freeze({
+  subtle, sha256, concat, be32, wipe, checkImage, checkPassword, isWellFormed, toBytes, onlyOptions, profileOf, Slots,
+  allSlotPixelsGray, randomBytes, masterKey, nothingFound, readSaltState, deriveKeys, extractAfterSalt,
+  isOutOfMemory, passOutOfMemory,
+});
 
 /** Iba pre testy (ako @testable v Swifte): rýchle parametre Argon2id, deterministická náhoda, medzivýsledky. */
 export const _test = Object.freeze({

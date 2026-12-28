@@ -15,6 +15,7 @@
  *   memoryHint(code) → true, ak k chybe pri plnom režime patrí rada msg.tryMobileMode („Skúste režim iPhone / iPad.“)
  *   wasmAvailable(WA) → true/false – povolí prehliadač WebAssembly (synchrónne, najmenší modul; krok Org T1)
  *   isWasmError(e, WA) → true, ak chyba štartu výpočtu patrí WebAssembly (nedostupné, CompileError, LinkError; T1)
+ *   imagePoints(bytes), computeTimeout(image, dataBytes), inspectTimeout(image) – časový limit z počtu bodov (SG2b)
  *   zipStore(name, bytes, date) → Uint8Array      – ZIP, jedna položka, metóda store, CRC-32, UTF-8 meno
  *   crc32(bytes), formatSize(bytes), capacityNote(fileSize, capacity)
  *   BASE_LANGS, parseLangs(list)                  – zoznam jazykov stránky (krok Org L1: z web/langs.json, blok i18n-langs)
@@ -302,6 +303,9 @@
     return short + ' ' + u + ' (' + exact + ' B)';
   }
 
+  /** Odporúčané najväčšie zaplnenie kapacity: 1 % (krok Org SG2b-3, predtým 5 %). */
+  const RECOMMENDED_SHARE = 0.01;
+
   /** Ako EmbedView.capacityNote: {kind: 'error'|'warning'|'info', text} v aktuálnom jazyku. */
   function capacityNote(fileSize, capacity) {
     if (fileSize > capacity) {
@@ -309,7 +313,7 @@
     }
     const share = capacity > 0 ? fileSize / capacity : 0;
     const percent = Math.ceil(share * 100 - 1e-9);
-    if (share > 0.10) {
+    if (share > RECOMMENDED_SHARE) {
       return { kind: 'warning', text: t('msg.capacityHigh', { percent }) };
     }
     return { kind: 'info', text: t('msg.capacityShare', { percent }) };
@@ -330,6 +334,8 @@
     verificationFailed: 'msg.verificationFailed',
     writeFailed: 'msg.writeFailed',
     nothingFound: 'msg.nothingFound',          // userMessage v Support.swift (špecifikácia 1.4)
+    // Heslo je správne, obsah zapísala novšia verzia (SG2).
+    newerVersion: 'msg.newerVersion',
     keyDerivationFailed: 'msg.keyDerivationFailed',
     keyDerivationOutOfMemory: 'msg.keyDerivationOutOfMemory',
     randomGeneratorFailed: 'msg.randomGeneratorFailed',
@@ -448,6 +454,31 @@
   const MEMORY_CODES = Object.freeze(['keyDerivationOutOfMemory', 'workerCrashed', 'timeout']);
   function memoryHint(code) { return typeof code === 'string' && MEMORY_CODES.includes(code); }
 
+  /* ---------------------------------------------------------------- časový limit výpočtu (krok Org SG2b) */
+  const MB = 1024 * 1024;
+  /** Najviac bodov, ktoré načíta image.js; väčší údaj v hlavičke je chybný súbor a limit nepredĺži. */
+  const MAX_POINTS = 100e6;
+  /** Počet bodov z hlavičky PNG alebo BMP (bez dekódovania); iný alebo skrátený súbor = 0. */
+  function imagePoints(bytes) {
+    const b = new Uint8Array(bytes);
+    if (b.length < 26) return 0;
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    let points = 0;
+    if (v.getUint32(0) === 0x89504E47) points = v.getUint32(16) * v.getUint32(20);
+    else if (v.getUint16(0) === 0x424D) points = Math.abs(v.getInt32(18, true) * v.getInt32(22, true));
+    return Math.min(points, MAX_POINTS);
+  }
+  /** Čas (ms), po ktorom sa Worker považuje za zaseknutý. Čas výpočtu SG2 rastie s počtom bodov, nie s veľkosťou súboru:
+   *  na Macu asi 1 s na milión bodov; 10 s necháva rezervu pre pomalý telefón. Základ je čas na odvodenie kľúča. */
+  function computeTimeout(image, dataBytes) {
+    return 120000 + 4000 * Math.ceil(image.byteLength / MB) + 2000 * Math.ceil((dataBytes || 0) / MB)
+      + 10000 * Math.ceil(imagePoints(image) / 1e6);
+  }
+  /** Načítanie obrázka (rozmery, upozornenia, „Pre X“) bez odvodenia kľúča. */
+  function inspectTimeout(image) {
+    return 60000 + 2000 * Math.ceil(image.byteLength / MB) + 2000 * Math.ceil(imagePoints(image) / 1e6);
+  }
+
   /* ---------------------------------------------------------------- WebAssembly (krok Org T1) */
   /** Najmenší platný modul WASM (hlavička „\0asm“, verzia 1, bez sekcií). */
   const MIN_WASM = Object.freeze([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
@@ -483,6 +514,6 @@
     extensionOf, pageTarget, downloadPlan, zipName, crc32, zipStore, setStrings, t, pickLang, withLang,
     formatSize, capacityNote, message, downloadMessage, reasonText, SMALL_SCREEN, LOW_MEMORY_GB, deviceWarning,
     isMobileDevice, deviceClass, PROFILE_MEMORY, profileMemory, profilePlan, MEMORY_CODES, memoryHint,
-    wasmAvailable, isWasmError,
+    wasmAvailable, isWasmError, imagePoints, computeTimeout, inspectTimeout,
   });
 })(typeof globalThis !== 'undefined' ? globalThis : self);

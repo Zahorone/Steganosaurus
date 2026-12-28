@@ -1,23 +1,24 @@
 /* Steganosaurus web – operácie stránky (krok 09e). Klasický skript bez DOM: beží vo Web Workeri z blob:,
  * v hlavnom vlákne (záloha) aj v Node (vm). Používa iba verejné API modulov (globalThis.SGModules z loadera:
- * steg.inspect / embed / extract / sanitizedFileName, sg1.capacity, image.loadImage / requireEmbeddable / fitSize /
+ * steg.inspect / embed / extract / capacity / sanitizedFileName, sg2.init, image.loadImage / requireEmbeddable / fitSize /
  * downscaleRGBA / encodePNG pre „Pre X“) a SteganosaurusKDF; nikdy testovacie háčiky.
  * Rozhranie: globalThis.SGAppOps.handle({cmd, ...}, onProgress?) → {result, transfer} alebo vyhodí {code, capacity?}.
- *   init {device}                – overí SHA-256 vloženého WASM (fail closed) a inicializuje KDF; device = 'desktop' |
+ *   init {device}                – overí SHA-256 oboch vložených WASM (fail closed), inicializuje KDF a SG2; device = 'desktop' |
  *                                  'mobile' (krok Org M2) sa nastaví pri prvom init a ďalej sa nedá zmeniť (iná hodnota
  *                                  = param). Bez nastaveného zariadenia embed/extract odmietne (param).
- *   inspect {image}              – {width, height, slotCount, wasReduced} (odmietnutia ako Mac inspect)
- *   capacity {slotCount, name}   – {capacity, cleanName, nameBytes} (meno ako ho uloží jadro)
+ *   inspect {image}              – {width, height, pointCount, fewPixels, verySmooth, wasReduced} (odmietnutia ako Mac inspect)
+ *   capacity {pointCount, name}  – {capacity, cleanName, nameBytes} (meno ako ho uloží jadro)
  *   fitX {image}                 – krok Org P1 „Pre X“: obrázok (rovnaké odmietnutia ako inspect) zmenšený do 900 × 900
  *                                  so zachovaným pomerom strán (image.fitSize, image.downscaleRGBA – priemerovanie plôch nad
- *                                  dekódovanými pixelmi, bez canvasu) → {png, width, height, slotCount, wasReduced}; png
+ *                                  dekódovanými pixelmi, bez canvasu) → {png} a údaje ako inspect zmenšeného; png
  *                                  = bezstratové PNG zmenšeného obrázka, ktoré sa potom vkladá ako každý iný obrázok.
  *                                  Obrázok, ktorý sa už zmestí (≤ 900 × 900), = param (nič sa nezmenšuje ani nezväčšuje).
- *   embed {data, name, image, password, profile}  – {png, name, profile} (povinné overenie po vložení v steg.embed)
+ *   embed {data, name, image, password, profile}  – {png, name, profile} (povinné overenie po vložení v steg.embed); zapisuje vždy SG2.
+ *        onProgress({phase: 'writing' | 'verifying', percent}) po odvodení kľúča.
  *        profile: desktop 'full' | 'mobile', mobil iba 'mobile' (inak param – na mobile sa 2 GiB nespustí).
- *   extract {image, password, profiles}  – {name, data, profile}; profiles = poradie pokusov, presne
- *        desktop ['mobile', 'full'], mobil ['mobile'] (iné = param). nothingFound až po všetkých pokusoch, iná chyba
- *        (napr. málo pamäte) hneď. onProgress({attempt, total, profile}) pred každým pokusom.
+ *   extract {image, password, profiles}  – {name, data, profile}; profiles = presne desktop ['mobile', 'full'],
+ *        mobil ['mobile'] (iné = param). Skúša sa SG2 so všetkými profilmi, potom SG1 (steg.extract): 4 pokusy, na mobile 2.
+ *        onProgress({attempt, total, profile}) pred každým pokusom.
  * Heslo sa nikam neukladá ani nevypisuje; chyby nesú iba kód (a kapacitu).
  */
 (function (global) {
@@ -63,16 +64,28 @@
     return order;
   }
 
+  /** Vložený WASM; iná SHA-256, než zapísal build = chyba štartu. */
+  async function checkedWasm(base64, sha256) {
+    const wasm = b64dec(base64);
+    const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', wasm)));
+    if (sha !== sha256) throw { code: 'startFailed', detail: 'wasmSha256' };
+    return wasm;
+  }
+
+  /** Údaje o obrázku pre stránku (bez funkcií, dajú sa poslať z Workera). */
+  const imageInfo = ({ width, height, pointCount, fewPixels, verySmooth, wasReduced }) =>
+    ({ width, height, pointCount, fewPixels, verySmooth, wasReduced });
+
   let initDone = null;
   function init() {
     if (!initDone) {
       initDone = (async () => {
         const P = global.SG_PAGE, KDF = global.SteganosaurusKDF;
         if (!P || !KDF) throw { code: 'startFailed' };
-        const wasm = b64dec(P.wasmBase64);
-        const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', wasm)));
-        if (sha !== P.wasmSha256) throw { code: 'startFailed', detail: 'wasmSha256' };
-        await KDF.init(wasm);
+        const kdfWasm = await checkedWasm(P.wasmBase64, P.wasmSha256);
+        const sg2Wasm = await checkedWasm(P.sg2WasmBase64, P.sg2WasmSha256);
+        await KDF.init(kdfWasm);
+        await M().sg2.init(sg2Wasm);
       })();
       initDone.catch(() => { initDone = null; });
     }
@@ -101,17 +114,16 @@
     try {
       await init();
       if (msg.cmd === 'init') { setDevice(msg.device); return { result: true }; }
-      const { steg: Steg, sg1: SG1 } = M();
+      const { steg: Steg } = M();
+      const report = (p) => { if (typeof onProgress === 'function') return onProgress(p); };
       switch (msg.cmd) {
-        case 'inspect': {
-          const i = await Steg.inspect(u8(msg.image));
-          return { result: { width: i.width, height: i.height, slotCount: i.slotCount, wasReduced: i.wasReduced } };
-        }
+        case 'inspect':
+          return { result: imageInfo(await Steg.inspect(u8(msg.image))) };
         case 'capacity': {
           // Bez súboru (meno '') kapacita pre meno 0 B ako Mac (EmbedView.nameLength); inak meno, ako ho uloží jadro.
           const cleanName = msg.name === '' ? '' : Steg.sanitizedFileName(String(msg.name));
           const nameBytes = new TextEncoder().encode(cleanName).length;
-          return { result: { capacity: Math.max(0, SG1.capacity(msg.slotCount, nameBytes)), cleanName, nameBytes } };
+          return { result: { capacity: Steg.capacity(msg.pointCount, nameBytes), cleanName, nameBytes } };
         }
         case 'fitX': {
           const I = M().image;
@@ -124,33 +136,22 @@
           const png = own(await I.encodePNG(rgba, d.width, d.height));
           rgba = null;
           const i = await Steg.inspect(png);
-          return { result: { png, width: i.width, height: i.height, slotCount: i.slotCount, wasReduced: img.flags.wasReduced }, transfer: [png.buffer] };
+          return { result: { ...imageInfo(i), png, wasReduced: img.flags.wasReduced }, transfer: [png.buffer] };
         }
         case 'embed': {
           const profile = embedProfile(msg.profile);
-          const r = await Steg.embed({ data: u8(msg.data), name: msg.name, image: u8(msg.image), password: msg.password, profile });
+          const r = await Steg.embed({ data: u8(msg.data), name: msg.name, image: u8(msg.image), password: msg.password, profile,
+            onProgress: ({ phase, share }) => report({ phase, percent: Math.floor(share * 100) }) });
           const png = own(r.png);
           return { result: { png, name: r.name, profile }, transfer: [png.buffer] };
         }
         case 'extract': {
-          const order = extractProfiles(msg.profiles);
-          let r = null, used = null;
-          for (let i = 0; i < order.length && !r; i++) {
-            if (typeof onProgress === 'function') {
-              try { onProgress({ attempt: i + 1, total: order.length, profile: order[i] }); } catch (_) { /* iba informácia */ }
-            }
-            try {
-              r = await Steg.extract(u8(msg.image), msg.password, { profile: order[i] });
-              used = order[i];
-            } catch (e) {
-              // Zlé heslo a iný profil sa nedajú rozlíšiť: skúsi sa ďalší profil. Iná chyba (pamäť, obrázok…) hneď.
-              if (!(e && e.code === 'nothingFound')) throw e;
-            }
-          }
-          if (!r) throw { code: 'nothingFound' };
+          const profiles = extractProfiles(msg.profiles);
+          const r = await Steg.extract(u8(msg.image), msg.password, { profiles,
+            onAttempt: ({ attempt, total, profile }) => { report({ attempt, total, profile }); } });
           const data = own(r.data);
           if (data !== r.data) r.data.fill(0);   // kópia odchádza; pôvodný pohľad na otvorený text vynulovať
-          return { result: { name: r.name, data, profile: used }, transfer: [data.buffer] };
+          return { result: { name: r.name, data, profile: r.profile }, transfer: [data.buffer] };
         }
         default:
           throw { code: 'param' };

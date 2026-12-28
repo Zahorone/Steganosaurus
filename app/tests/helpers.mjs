@@ -52,6 +52,14 @@ export async function loadKDF() {
   return KDF;
 }
 
+/** KDF aj SG2 (krok Org SG2b): moduly src/ pripravené na embed a extract. */
+export async function loadModules() {
+  const KDF = await loadKDF();
+  const SG2 = await import('../src/sg2.js');
+  await SG2.init(readFileSync(join(root, 'build/sg2.wasm')));
+  return KDF;
+}
+
 /** TestRNG z Tests/Reference/sg1_ref.py: prúd SHA-256("Steganosaurus SG1 test rng" ‖ seed ‖ UInt64 BE(c)). */
 export class TestRNG {
   constructor(seed) { this.seed = Buffer.from(seed); this.c = 0n; this.buf = Buffer.alloc(0); this.log = []; }
@@ -97,7 +105,7 @@ export const FAST = Object.freeze({ m: 64, t: 1, p: 1 });
 
 /* Krok Org 03 (bod 22): očakávaná CSP webového variantu, vypočítaná nezávisle od build skriptu.
  * Spúšťané inline skripty = <script id="…"> bez atribútu type; + záložný zväzok modulov (SGLoader.bundle z textov
- * mod-image/sg1/steg), ktorý stránka vloží ako inline skript pri páde Workera. Hash = SHA-256 (base64) textu medzi
+ * mod-image/sg1/sg2/steg), ktorý stránka vloží ako inline skript pri páde Workera. Hash = SHA-256 (base64) textu medzi
  * <script…> a </script>. */
 // Krok Org 07: + connect-src 'self' (iba počítadlo B, POST /api/count).
 export const CSP_WEB_TEMPLATE = "default-src 'none'; script-src {hashes} 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'";
@@ -112,7 +120,7 @@ export async function expectedWebCsp(html) {
   const vm = await import('node:vm');
   const ctx = vm.createContext({});
   vm.runInContext(scriptText(html, 'loader-src'), ctx);
-  const bundle = ctx.SGLoader.bundle({ image: scriptText(html, 'mod-image'), sg1: scriptText(html, 'mod-sg1'), steg: scriptText(html, 'mod-steg') });
+  const bundle = ctx.SGLoader.bundle({ image: scriptText(html, 'mod-image'), sg1: scriptText(html, 'mod-sg1'), sg2: scriptText(html, 'mod-sg2'), steg: scriptText(html, 'mod-steg') });
   const hashes = RUN_SCRIPTS.map((id) => cspHash(scriptText(html, id))).concat([cspHash(bundle)]);
   return CSP_WEB_TEMPLATE.replace('{hashes}', hashes.join(' '));
 }
